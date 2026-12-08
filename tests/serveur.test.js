@@ -42,6 +42,10 @@ t('accès : rien avant validation, refus, pas de données des autres', () => {
   A.equal(s.post({ action: 'etat', jeton: J('b') }).statut, 'refuse');
   A.ok(!s.post({ action: 'demander', prenom: '=HYPERLINK', nom: 'x1', jeton: J('c') }).ok);
 });
+t('sans la clé du lien, le serveur refuse tout', () => {
+  const s = pret();
+  for (const cle of [undefined, '', 'autre', 1]) for (const action of ['etat', 'demander', 'appairer', 'message']) A.equal(s.post({ action, cle, prenom: 'Zoé', nom: 'Testard', jeton: J('a') }).erreur, 'Site réservé');
+});
 t('code : blocage après 10 essais', () => {
   const s = creer(); for (let i = 0; i < 10; i++) s.post({ action: 'demander', prenom: 'Marie', nom: 'Responsable', code: 'x', jeton: J('a') });
   A.match(s.post({ action: 'demander', prenom: 'Marie', nom: 'Responsable', code: 'essai-marie', jeton: J('a') }).erreur, /Trop/);

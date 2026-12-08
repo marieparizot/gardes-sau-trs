@@ -1,12 +1,16 @@
 (function () {
   'use strict';
-  var C = CALENDRIER, VERSION = 1, API = window.CONFIG.API_URL;
+  var C = CALENDRIER, VERSION = 3, API = window.CONFIG.API_URL;
   var app = document.getElementById('app'), S = null, jeton = lit('jeton'), file = lit('file') || {}, brouillon = null, envoi = '', dernierEnvoi = null, codeInstall = '';
   var JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   var MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
   var CHOIX = [['Je veux', '--veux'], ['Disponible', '--dispo'], ['Indisponible', '--indispo']];
   var iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var installee = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+  /* clé du lien secret : gardée dans l'adresse (écran d'accueil de l'iPhone) et sur l'appareil */
+  var cle = new URLSearchParams(location.search).get('cle') || lit('cle') || '';
+  if (cle) garde('cle', cle);
 
   /* ---------- outils ---------- */
   function lit(k) { try { return JSON.parse(localStorage.getItem('gardes.' + k)); } catch (e) { return null; } }
@@ -15,10 +19,10 @@
   function info(t) { var e = document.getElementById('info'); e.textContent = t; e.className = 'vu'; clearTimeout(info.t); info.t = setTimeout(function () { e.className = ''; }, 3800); }
   function nouveauJeton() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
   function api(o) {
-    return fetch(API, { method: 'POST', body: JSON.stringify(Object.assign({ jeton: jeton }, o)) })
+    return fetch(API, { method: 'POST', body: JSON.stringify(Object.assign({ cle: cle, jeton: jeton }, o)) })
       .then(function (r) { if (!r.ok) throw 0; return r.json(); })
       .catch(function () { var e = new Error('Pas de connexion. Réessayez dans un instant.'); e.reseau = true; throw e; })
-      .then(function (r) { if (!r.ok) throw new Error(r.erreur || 'Une erreur est survenue'); return r; });
+      .then(function (r) { if (r.erreur === 'Site réservé') { cle = ''; garde('cle', null); reserve(); } if (!r.ok) throw new Error(r.erreur || 'Une erreur est survenue'); return r; });
   }
   function numero(d) { var n = +d.slice(8); return n === 1 ? '1er' : String(n); }
   function jourLong(x) { return JOURS[x.jour] + ' ' + numero(x.d) + ' ' + MOIS[x.mois].toLowerCase(); }
@@ -45,14 +49,17 @@
     if (r.statut === 'ok') garde('etat', r); else { garde('etat', null); if (r.statut === 'inconnu') { jeton = null; garde('jeton', null); } }
   }
   function charger() {
-    if (!jeton) { S = null; dessiner(); return Promise.resolve(); }
+    if (!cle) { reserve(); return Promise.resolve(); }
+    if (!jeton) { S = null; dessiner(); return api({ action: 'etat', jeton: nouveauJeton() }).catch(function () {}); }  // vérifie la clé du lien
     return api({ action: 'etat' }).then(function (r) { if (planEnCours) return; recevoir(r); dessinerDoux(); if (r.statut === 'ok') pousserVoeux(); })
-      .catch(function (e) { if (!S) { app.innerHTML = '<main class="entree"><h1>Gardes SAU</h1><p>' + h(e.message) + '</p><button class="btn" data-a="recharger">Réessayer</button></main>'; } else info(e.message); });
+      .catch(function (e) { if (!cle) return; if (!S) { app.innerHTML = '<main class="entree"><h1>Gardes SAU</h1><p>' + h(e.message) + '</p><button class="btn" data-a="recharger">Réessayer</button></main>'; } else info(e.message); });
   }
   /* ne pas redessiner sous les doigts de quelqu'un qui écrit */
   function dessinerDoux() { var a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && app.contains(a)) return; dessiner(true); }
 
   /* ---------- écrans ---------- */
+  function reserve() { app.innerHTML = '<main class="entree"><h1>Site réservé</h1><p>Ouvrez le lien complet qui vous a été envoyé.</p></main>'; }
+  function adresse(i) { return location.pathname + '?cle=' + encodeURIComponent(cle) + (i ? '&i=' + i : ''); }
   function connexion(code, v) {
     v = v || {};
     return '<main class="entree"><img src="assets/icon.svg" alt=""><h1>Gardes SAU 9h-21h</h1><p class="doux">Seniors des étages</p>' +
@@ -158,9 +165,9 @@
   function gestionMedecins() {
     return '<main>' + retour('gestion', 'Gestion') + '<h1>Médecins</h1><p class="doux">« En pause » : inscrit sur le site, sans désidératas ni garde. Vous seule voyez cette page.</p><div class="liste">' + S.gestion.medecins.map(function (m) {
       var n = m.avant + Object.keys(S.gestion.gardes).filter(function (d) { return S.gestion.gardes[d] === m.id; }).length;
-      return '<div class="date"><strong>' + h(nom(m)) + '</strong><div class="noms">' + h([m.service, m.part < 1 ? 'mi-temps' : '', n + (n > 1 ? ' gardes' : ' garde') + ' depuis novembre 2026', m.joint ? 'notifications actives' : m.connecte ? 'connecté, sans notifications' : 'pas encore connecté'].filter(Boolean).join(', ')) + '</div>' +
+      return '<div class="date"><strong>' + h(nom(m)) + '</strong><div class="noms">' + h([m.part < 1 ? 'mi-temps' : '', n + (n > 1 ? ' gardes' : ' garde') + ' depuis novembre 2026', m.joint ? 'notifications actives' : m.connecte ? 'connecté, sans notifications' : 'pas encore connecté'].filter(Boolean).join(', ')) + '</div>' +
         '<div class="choix" style="grid-template-columns:1fr 1fr 1fr">' + [['statut', 'actif', 'Actif', m.actif], ['statut', 'pause', 'En pause', !m.actif], ['part', m.part < 1 ? '1' : '0.5', 'Mi-temps', m.part < 1]].map(function (b) { return '<button style="--k:var(--accent)" data-a="medecin" data-id="' + h(m.id) + '" data-k="' + b[0] + '" data-v="' + b[1] + '" aria-pressed="' + b[3] + '">' + b[2] + '</button>'; }).join('') + '</div></div>';
-    }).join('') + '</div><h2>Ajouter un médecin</h2><form id="f-medecin" class="carte"><label for="mp">Prénom</label><input class="champ" id="mp" required maxlength="40" autocomplete="off"><label for="mn">Nom</label><input class="champ" id="mn" required maxlength="40" autocomplete="off"><label for="ms">Service</label><input class="champ" id="ms" maxlength="40" autocomplete="off"><p></p><button class="btn large">Ajouter</button></form></main>';
+    }).join('') + '</div><h2>Ajouter un médecin</h2><form id="f-medecin" class="carte"><label for="mp">Prénom</label><input class="champ" id="mp" required maxlength="40" autocomplete="off"><label for="mn">Nom</label><input class="champ" id="mn" required maxlength="40" autocomplete="off"><p></p><button class="btn large">Ajouter</button></form></main>';
   }
   function gestionPeriode(p) {
     var q = per(p), m = manquants(p), sans = C.datesDe(p).filter(function (x) { return S.gestion.sansPersonne.indexOf(x.d) >= 0; }), G = S.gestion, vides = C.datesDe(p).filter(function (x) { return !G.gardes[x.d]; }).length;
@@ -184,7 +191,7 @@
     return html + '</main>';
   }
   function ecrire() {
-    if (dernierEnvoi) return '<main>' + retour('gestion', 'Gestion') + '<h1>Message envoyé</h1><p>' + (dernierEnvoi.recus ? 'Notification envoyée à ' + dernierEnvoi.recus + (dernierEnvoi.recus > 1 ? ' personnes.' : ' personne.') : 'Personne n\'a encore activé les notifications.') + ' Le message est aussi affiché sur la page d\'accueil des destinataires.</p><p class="doux">Pour joindre aussi ceux qui n\'ont pas activé les notifications :</p><a class="btn large" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(dernierEnvoi.texte + '\n' + location.origin + location.pathname) + '">Partager sur WhatsApp</a></main>';
+    if (dernierEnvoi) return '<main>' + retour('gestion', 'Gestion') + '<h1>Message envoyé</h1><p>' + (dernierEnvoi.recus ? 'Notification envoyée à ' + dernierEnvoi.recus + (dernierEnvoi.recus > 1 ? ' personnes.' : ' personne.') : 'Personne n\'a encore activé les notifications.') + ' Le message est aussi affiché sur la page d\'accueil des destinataires.</p><p class="doux">Pour joindre aussi ceux qui n\'ont pas activé les notifications :</p><a class="btn large" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(dernierEnvoi.texte + '\n' + location.origin + adresse()) + '">Partager sur WhatsApp</a></main>';
     var b = brouillon = brouillon || { texte: '', cible: 'tous' };
     return '<main>' + retour(b.periode ? 'gestion/' + b.periode : 'gestion', b.periode ? C.periode(b.periode).nom : 'Gestion') + '<h1>' + (b.rappel ? 'Rappel ' + b.rappel + ' jours' : 'Écrire un message') + '</h1><form id="f-message"><label for="texte">Message</label><textarea class="champ" id="texte" maxlength="900" required>' + h(b.texte) + '</textarea>' +
       (b.rappel ? '<label class="radio" style="margin-top:12px"><input type="radio" name="cible" value="' + b.periode + '"' + (b.cible !== 'tous' ? ' checked' : '') + '>À ceux qui n\'ont pas fini (' + manquants(b.periode).length + ')</label><label class="radio"><input type="radio" name="cible" value="tous"' + (b.cible === 'tous' ? ' checked' : '') + '>À tout le monde</label>' : '<p class="doux">Envoyé à tout le monde.</p>') +
@@ -194,6 +201,7 @@
   /* ---------- affichage ---------- */
   var ecran = null;
   function dessiner(doux) {
+    if (!cle) { reserve(); return; }
     var r = location.hash.slice(1).split('/'), y = scrollY, html;
     if (!jeton || !S) html = connexion(false);
     else if (S.statut !== 'ok') html = patienter();
@@ -206,7 +214,7 @@
       else if (r[0] === 'gestion' && S.moi.admin) html = p ? gestionPeriode(p) : r[1] === 'acces' ? gestionAcces() : r[1] === 'medecins' ? gestionMedecins() : r[1] === 'ecrire' ? ecrire() : gestion();
       else html = accueil();
       if (r[0] === 'installer' && !codeInstall && iOS && !installee) preparerInstall();
-      if (r[0] !== 'installer' && codeInstall) { codeInstall = ''; history.replaceState(null, '', location.pathname + location.hash); }
+      if (r[0] !== 'installer' && codeInstall) { codeInstall = ''; history.replaceState(null, '', adresse() + location.hash); }
     }
     app.innerHTML = html;
     scrollTo(0, doux === true || ecran === location.hash ? y : 0);
@@ -216,7 +224,7 @@
     if (preparerInstall.k) return; preparerInstall.k = true;
     api({ action: 'installer' }).then(function (r) {
       if (location.hash !== '#installer') return;
-      codeInstall = r.code; history.replaceState(null, '', location.pathname + '?i=' + r.code + '#installer'); dessiner(true);
+      codeInstall = r.code; history.replaceState(null, '', adresse(r.code) + '#installer'); dessiner(true);
     }).catch(function (e) { info(e.message); }).then(function () { preparerInstall.k = false; });
   }
 
@@ -315,7 +323,7 @@
         if (r.statut === 'ok') return charger(); dessiner();
       }).catch(function (x) { b.disabled = false; info(x.message); });
     }
-    if (f.id === 'f-medecin') faire(b, { action: 'medecin', medecin: { prenom: v('mp'), nom: v('mn'), service: v('ms') } });
+    if (f.id === 'f-medecin') faire(b, { action: 'medecin', medecin: { prenom: v('mp'), nom: v('mn') } });
     if (f.id === 'f-message') { var t = v('texte'); faire(b, { action: 'message', texte: t, cible: brouillon.cible, periode: brouillon.periode, rappel: brouillon.rappel }, function (r) { dernierEnvoi = { texte: t, recus: r.recus || 0 }; garde('vu', r.messages[0].id); brouillon = null; dessiner(); scrollTo(0, 0); }); }
   });
   addEventListener('hashchange', function () { dessiner(); });
@@ -346,8 +354,10 @@
     navigator.serviceWorker.register('sw.js');
     navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && typeof e.data.lien === 'string') { aller(e.data.lien.replace(/^#/, '')); charger(); } });
   }
+  if (cle && !/[?&]cle=/.test(location.search)) history.replaceState(null, '', adresse() + location.hash);
   var i = location.search.match(/[?&]i=([a-f0-9]+)/);
-  if (i && !jeton) {
+  if (!cle) reserve();
+  else if (i && !jeton) {
     var j = nouveauJeton();
     api({ action: 'appairer', code: i[1], jeton: j }).then(function () { jeton = j; garde('jeton', j); location.hash = ''; return charger(); }).catch(function () { location.hash = ''; dessiner(); });
   } else {

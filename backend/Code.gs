@@ -6,10 +6,11 @@
 var VAPID_PUBLIC = '__VAPID_PUBLIC__';
 var VAPID_PRIVE = '__VAPID_PRIVE__';
 var CODE_EMPREINTE = '__CODE_EMPREINTE__';   // empreinte du code de la responsable
+var CLE_EMPREINTE = '__CLE_EMPREINTE__';     // empreinte de la clé du lien secret
 var SITE_URL = '__SITE_URL__';
 
 var TABLES = {
-  'Médecins': ['id', 'prenom', 'nom', 'service', 'statut', 'part', 'avant', 'responsable'],
+  'Médecins': ['id', 'prenom', 'nom', 'statut', 'part', 'avant', 'responsable'],
   'Accès': ['id', 'prenom', 'nom', 'medecin', 'statut', 'admin', 'empreinte', 'cree'],
   'Désidératas': ['date', 'medecin', 'choix', 'modifie'],
   'Planning': ['date', 'medecin'],
@@ -76,6 +77,7 @@ function doPost(e) {
   var out;
   try {
     var d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (typeof d.cle !== 'string' || empreinte_(d.cle) !== CLE_EMPREINTE) throw new Error('Site réservé');
     if (typeof d.jeton !== 'string' || !/^[a-f0-9]{64}$/.test(d.jeton)) throw new Error('Connexion invalide');
     if (d.action === 'etat') out = etat_(d);
     else {
@@ -156,7 +158,7 @@ function decider_(d, notifs, moi) {
   if (d.ok) {
     var meds = lire_('Médecins'), m = trouver_(meds, 'id', String(d.medecin));
     if (d.medecin === 'nouveau') {
-      m = { id: id_(), prenom: a.prenom, nom: a.nom.toUpperCase(), service: '', statut: 'actif', part: '1', avant: '0', responsable: '' };
+      m = { id: id_(), prenom: a.prenom, nom: a.nom.toUpperCase(), statut: 'actif', part: '1', avant: '0', responsable: '' };
       meds.push(m); ecrire_('Médecins', meds);
     }
     if (!m) throw new Error('Choisissez le médecin correspondant');
@@ -235,10 +237,9 @@ function medecin_(d, notifs) {
   if (!m) {
     var prenom = nomPropre_(x.prenom), nom = nomPropre_(x.nom).toUpperCase();
     if (l.some(function (y) { return memeNom_(y, prenom, nom); })) throw new Error('Ce médecin est déjà dans la liste');
-    m = { id: id_(), prenom: prenom, nom: nom, service: '', statut: 'actif', part: '1', avant: '0', responsable: '' };
+    m = { id: id_(), prenom: prenom, nom: nom, statut: 'actif', part: '1', avant: '0', responsable: '' };
     l.push(m);
   }
-  if (x.service !== undefined) m.service = String(x.service).replace(/[<>]/g, '').slice(0, 40);
   if (x.statut === 'actif' || x.statut === 'pause') m.statut = x.statut;
   if (x.part === '1' || x.part === '0.5') m.part = x.part;
   ecrire_('Médecins', l);
@@ -375,7 +376,7 @@ function etat_(d) {
     v.forEach(function (x) { (tous[x.date] = tous[x.date] || {})[x.medecin] = x.choix; });
     plan.forEach(function (x) { gardes[x.date] = x.medecin; });
     out.gestion = {
-      medecins: meds.map(function (m) { return { id: m.id, prenom: m.prenom, nom: m.nom, service: m.service, actif: m.statut === 'actif', part: Number(m.part) || 1, avant: Number(m.avant) || 0, responsable: m.responsable === 'oui', connecte: !!connectes[m.id], joint: !!joints[m.id] }; }),
+      medecins: meds.map(function (m) { return { id: m.id, prenom: m.prenom, nom: m.nom, actif: m.statut === 'actif', part: Number(m.part) || 1, avant: Number(m.avant) || 0, responsable: m.responsable === 'oui', connecte: !!connectes[m.id], joint: !!joints[m.id] }; }),
       acces: acces.map(function (x) {
         var m = meds.filter(function (y) { return memeNom_(y, x.prenom, x.nom); })[0];
         return { id: x.id, prenom: x.prenom, nom: x.nom, medecin: x.medecin, propose: m ? m.id : '', statut: x.statut, cree: x.cree, moi: x.id === a.id };

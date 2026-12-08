@@ -3,7 +3,7 @@
 
 L'adresse /exec ne change pas d'une fois sur l'autre. Secrets lus dans t3-vault, jamais dans le dépôt :
   google-clasp-marie (autorisation Google), gardes-sau-vapid (notifications), gardes-sau-code-marie (code de la responsable,
-  envoyé uniquement sous forme d'empreinte).
+  envoyé uniquement sous forme d'empreinte), gardes-sau-cle (clé du lien secret, idem).
 outils/google.json (ignoré par git) garde l'identifiant de la feuille et du script.
 """
 import hashlib, json, pathlib, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
@@ -37,7 +37,7 @@ d = urllib.parse.urlencode({"client_id": CLIENT[0], "client_secret": CLIENT[1], 
 TOKEN = json.load(urllib.request.urlopen("https://oauth2.googleapis.com/token", d))["access_token"]
 code = (R / "backend/Code.gs").read_text("utf-8")
 for cle, v in {"VAPID_PUBLIC": vault("gardes-sau-vapid", "user"), "VAPID_PRIVE": vault("gardes-sau-vapid"),
-               "CODE_EMPREINTE": hashlib.sha256(vault("gardes-sau-code-marie").encode()).hexdigest(), "SITE_URL": SITE}.items():
+               "CODE_EMPREINTE": hashlib.sha256(vault("gardes-sau-code-marie").encode()).hexdigest(), "CLE_EMPREINTE": hashlib.sha256(vault("gardes-sau-cle").encode()).hexdigest(), "SITE_URL": SITE}.items():
     assert v and code.count("__%s__" % cle) == 1, cle
     code = code.replace("__%s__" % cle, v)
 

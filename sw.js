@@ -1,5 +1,5 @@
 /* Hors connexion + notifications. Monter le numéro en même temps que les ?v= de index.html. */
-var CACHE = 'gardes-v1';
+var CACHE = 'gardes-v3';
 var FICHIERS = ['./', 'config.js', 'manifest.json', 'data/calendrier.js', 'assets/style.css', 'assets/app.js', 'assets/repartir.js', 'assets/icon.svg', 'assets/icon-192.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FICHIERS); })); self.skipWaiting(); });
 self.addEventListener('activate', function (e) {
@@ -10,7 +10,7 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(function (r) {
-    if (r.ok && !/[?&]i=/.test(u.search)) { var k = r.clone(); caches.open(CACHE).then(function (c) { c.put(u.origin + u.pathname, k); }); }
+    if (r.ok) { var k = r.clone(); caches.open(CACHE).then(function (c) { c.put(u.origin + u.pathname, k); }); }
     return r;
   }).catch(function () { return caches.match(u.origin + u.pathname); }));
 });

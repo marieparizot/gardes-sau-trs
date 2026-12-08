@@ -1,5 +1,5 @@
 /* Essais sur le Mac, sans Google : fait tourner backend/*.gs avec une fausse feuille en mémoire.
-   node outils/serveur_local.js [port]   → site + serveur sur http://localhost:port/ (noms inventés, code « essai-marie ») */
+   node outils/serveur_local.js [port]   → http://localhost:port/?cle=cle-essai (noms inventés, code « essai-marie ») */
 const fs = require('fs'), vm = require('vm'), http = require('http'), path = require('path'), crypto = require('crypto');
 const R = path.join(__dirname, '..');
 const u8 = a => Buffer.from(Array.from(a, b => b & 255)), s8 = b => Array.from(b, x => x > 127 ? x - 256 : x);
@@ -38,14 +38,14 @@ function creer() {
   const ec = crypto.createECDH('prime256v1'); ec.generateKeys();
   const hash = s => crypto.createHash('sha256').update(s).digest('hex');
   let code = fs.readFileSync(R + '/backend/Code.gs', 'utf8').replace('__VAPID_PUBLIC__', ec.getPublicKey('base64url'))
-    .replace('__VAPID_PRIVE__', ec.getPrivateKey().toString('base64url').padStart(43, 'A')).replace('__CODE_EMPREINTE__', hash('essai-marie')).replace('__SITE_URL__', 'https://example.org/');
+    .replace('__VAPID_PRIVE__', ec.getPrivateKey().toString('base64url').padStart(43, 'A')).replace('__CODE_EMPREINTE__', hash('essai-marie')).replace('__CLE_EMPREINTE__', hash('cle-essai')).replace('__SITE_URL__', 'https://example.org/');
   vm.createContext(ctx);
   for (const s of [fs.readFileSync(R + '/data/calendrier.js', 'utf8'), fs.readFileSync(R + '/backend/Push.gs', 'utf8'), code]) vm.runInContext(s, ctx);
-  tables['Médecins'] = [['id', 'prenom', 'nom', 'service', 'statut', 'part', 'avant', 'responsable'],
-    ['m0', 'Marie', 'RESPONSABLE', 'PG', 'actif', '1', '1', 'oui'], ['m1', 'Zoé', 'TESTARD', 'Neuro', 'actif', '1', '1', ''],
-    ['m2', 'Anne-Lise', 'EXEMPLE', 'Pneumo', 'actif', '0.5', '0', ''], ['m3', 'Paul', 'DEMO', 'Gastro', 'actif', '1', '2', ''],
-    ['m4', 'Inès', 'ESSAI', 'Hémato', 'actif', '1', '0', ''], ['m5', 'Lou', 'PAUSE', 'Neuro', 'pause', '1', '0', '']];
-  return { env, ctx, vapid: ec.getPublicKey(), post: o => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(o) } }).t) };
+  tables['Médecins'] = [['id', 'prenom', 'nom', 'statut', 'part', 'avant', 'responsable'],
+    ['m0', 'Marie', 'RESPONSABLE', 'actif', '1', '1', 'oui'], ['m1', 'Zoé', 'TESTARD', 'actif', '1', '1', ''],
+    ['m2', 'Anne-Lise', 'EXEMPLE', 'actif', '0.5', '0', ''], ['m3', 'Paul', 'DEMO', 'actif', '1', '2', ''],
+    ['m4', 'Inès', 'ESSAI', 'actif', '1', '0', ''], ['m5', 'Lou', 'PAUSE', 'pause', '1', '0', '']];
+  return { env, ctx, vapid: ec.getPublicKey(), post: o => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ cle: 'cle-essai', ...o }) } }).t) };
 }
 module.exports = { creer };
 if (require.main === module) {
