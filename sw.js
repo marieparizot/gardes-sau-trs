@@ -1,5 +1,5 @@
 /* Hors connexion + notifications. Monter le numéro en même temps que les ?v= de index.html. */
-var CACHE = 'gardes-v5';
+var CACHE = 'gardes-v6';
 var FICHIERS = ['./', 'config.js', 'manifest.json', 'data/calendrier.js', 'assets/style.css', 'assets/app.js', 'assets/repartir.js', 'assets/icon.svg', 'assets/icon-192.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FICHIERS); })); self.skipWaiting(); });
 self.addEventListener('activate', function (e) {
