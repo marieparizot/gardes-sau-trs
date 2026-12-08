@@ -23,17 +23,18 @@ function entrer(s, prenom, nom, j, m) {
 }
 t('calendrier 2027', () => {
   const C = creer().ctx.CALENDRIER, d = C.dates.map(x => x.d);
-  // 48 samedis + 48 dimanches jusqu'au 30/11, plus les fériés de semaine
-  A.equal(C.dates.filter(x => x.jour === 6).length, 48); A.equal(C.dates.filter(x => x.jour === 0).length, 48);
-  A.deepEqual(d.filter(x => ![0, 6].includes(new Date(x).getUTCDay())), ['2027-01-01', '2027-03-29', '2027-05-06', '2027-05-17', '2027-07-14', '2027-11-01', '2027-11-11']);
-  A.equal(C.periodes.reduce((n, p) => n + C.datesDe(p.id).length, 0), 103);
+  // du samedi 9/01 au 30/11 : 47 samedis + 47 dimanches, plus les 6 fériés de semaine
+  A.equal(d[0], '2027-01-09');
+  A.equal(C.dates.filter(x => x.jour === 6).length, 47); A.equal(C.dates.filter(x => x.jour === 0).length, 47);
+  A.deepEqual(d.filter(x => ![0, 6].includes(new Date(x).getUTCDay())), ['2027-03-29', '2027-05-06', '2027-05-17', '2027-07-14', '2027-11-01', '2027-11-11']);
+  A.equal(C.periodes.reduce((n, p) => n + C.datesDe(p.id).length, 0), 100);
 });
 t('accès : rien avant validation, refus, pas de données des autres', () => {
   const s = pret(), n = s.env.mails.length;
   s.post({ action: 'demander', prenom: 'zoe', nom: 'Testard', jeton: J('b') });
   A.equal(s.env.mails.length, n + 1);
   const e = s.post({ action: 'etat', jeton: J('b') }); A.equal(e.statut, 'attente'); A.ok(!e.planning && !e.gestion);
-  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-02': 'Je veux' }, jeton: J('b') }).ok);
+  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-09': 'Je veux' }, jeton: J('b') }).ok);
   const a = s.post({ action: 'etat', jeton: J('a') }).gestion.acces.find(x => x.statut === 'attente');
   s.post({ action: 'decider', id: a.id, ok: true, medecin: 'm1', jeton: J('a') });
   const f = s.post({ action: 'etat', jeton: J('b') }); A.equal(f.statut, 'ok'); A.ok(!f.gestion && !f.moi.admin);
@@ -74,28 +75,28 @@ t('notification chiffrée et signée, lisible par le téléphone', () => {
 t('date sans personne : alerte unique, en ignorant les médecins en pause', () => {
   const s = pret(), noms = [['Zoé', 'Testard', 'b', 'm1'], ['Anne Lise', 'Exemple', 'c', 'm2'], ['Paul', 'Demo', 'd', 'm3'], ['Ines', 'Essai', 'e', 'm4']];
   noms.forEach(([p, n, j, m]) => entrer(s, p, n, J(j), m)); s.env.mails.length = 0;
-  for (const j of 'abcd') s.post({ action: 'voeux', voeux: { '2027-01-02': 'Indisponible' }, jeton: J(j) });
+  for (const j of 'abcd') s.post({ action: 'voeux', voeux: { '2027-01-09': 'Indisponible' }, jeton: J(j) });
   A.equal(s.env.mails.length, 0);
-  s.post({ action: 'voeux', voeux: { '2027-01-02': 'Indisponible', '2027-01-03': 'Je veux' }, jeton: J('e') });
-  A.equal(s.env.mails.length, 1); A.match(s.env.mails[0].body, /samedi 2 janvier/);
-  s.post({ action: 'voeux', voeux: { '2027-01-09': 'Disponible' }, jeton: J('e') }); A.equal(s.env.mails.length, 1);
+  s.post({ action: 'voeux', voeux: { '2027-01-09': 'Indisponible', '2027-01-10': 'Je veux' }, jeton: J('e') });
+  A.equal(s.env.mails.length, 1); A.match(s.env.mails[0].body, /samedi 9 janvier/);
+  s.post({ action: 'voeux', voeux: { '2027-01-16': 'Disponible' }, jeton: J('e') }); A.equal(s.env.mails.length, 1);
   // date limite dépassée : les dates sans réponse sont signalées à leur tour
   s.post({ action: 'limite', periode: 'p1', limite: '2026-12-15', jeton: J('a') }); s.env.mails.length = 0;
   s.env.heure = Date.parse('2026-12-13T08:00:00Z'); s.ctx.chaqueMatin(); A.equal(s.env.mails.length, 1); A.match(s.env.mails[0].body, /reste 2 jours/);
   s.env.heure = Date.parse('2026-12-16T08:00:00Z'); s.ctx.chaqueMatin(); A.equal(s.env.mails.length, 2); A.match(s.env.mails[1].subject, /dates sans personne/);
-  const l = s.post({ action: 'etat', jeton: J('a') }).gestion.sansPersonne; A.ok(l.includes('2027-01-02') && !l.includes('2027-01-03') && !l.includes('2027-01-09') && !l.includes('2027-03-06'));
+  const l = s.post({ action: 'etat', jeton: J('a') }).gestion.sansPersonne; A.ok(l.includes('2027-01-09') && !l.includes('2027-01-10') && !l.includes('2027-01-16') && !l.includes('2027-03-06'));
 });
 t('rappels, planning et verrouillage', () => {
   const s = pret(); entrer(s, 'Zoé', 'Testard', J('b'), 'm1'); entrer(s, 'Lou', 'Pause', J('f'), 'm5');
-  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-02': 'Je veux' }, jeton: J('f') }).ok);
+  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-09': 'Je veux' }, jeton: J('f') }).ok);
   const r = s.post({ action: 'message', cible: 'p1', periode: 'p1', rappel: 7, texte: 'Il ne vous reste que 7 jours', jeton: J('a') });
   A.equal(r.periodes[0].limite, '2026-12-15'); A.ok(r.periodes[0].rappel7);
   A.equal(s.post({ action: 'etat', jeton: J('b') }).messages.length, 1); A.equal(s.post({ action: 'etat', jeton: J('f') }).messages.length, 0);
-  s.post({ action: 'planning', periode: 'p1', gardes: { '2027-01-02': 'm1' }, jeton: J('a') });
+  s.post({ action: 'planning', periode: 'p1', gardes: { '2027-01-09': 'm1' }, jeton: J('a') });
   A.deepEqual(s.post({ action: 'etat', jeton: J('b') }).planning, {});
-  s.post({ action: 'planning', periode: 'p1', gardes: { '2027-01-02': 'm1' }, publie: true, jeton: J('a') });
-  A.equal(s.post({ action: 'etat', jeton: J('f') }).planning['2027-01-02'].nom, 'Zoé TESTARD');
-  A.deepEqual(s.post({ action: 'voeux', voeux: { '2027-01-03': 'Je veux', '2027-03-06': 'Je veux' }, jeton: J('b') }).refus, ['2027-01-03']);
+  s.post({ action: 'planning', periode: 'p1', gardes: { '2027-01-09': 'm1' }, publie: true, jeton: J('a') });
+  A.equal(s.post({ action: 'etat', jeton: J('f') }).planning['2027-01-09'].nom, 'Zoé TESTARD');
+  A.deepEqual(s.post({ action: 'voeux', voeux: { '2027-01-10': 'Je veux', '2027-03-06': 'Je veux' }, jeton: J('b') }).refus, ['2027-01-10']);
 });
 t('notifications demandes d\'accès : test admin, rappel matinal et apostrophe Sheets', () => {
   const s = pret(), a = abo();
