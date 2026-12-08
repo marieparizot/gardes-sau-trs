@@ -1,0 +1,95 @@
+const t = require('node:test'), A = require('node:assert'), crypto = require('crypto'), { creer } = require('../outils/serveur_local.js');
+const J = c => c.repeat(64);
+function abo() { const e = crypto.createECDH('prime256v1'); e.generateKeys(); const auth = crypto.randomBytes(16); return { e, auth, s: { endpoint: 'https://web.push.apple.com/' + crypto.randomUUID(), keys: { p256dh: e.getPublicKey('base64url'), auth: auth.toString('base64url') } } }; }
+function dechiffrer(b, a) {
+  b = Buffer.from(b.map(x => x & 255)); const sel = b.subarray(0, 16), pub = b.subarray(21, 86), c = b.subarray(86);
+  const hk = (s, i, inf, n) => Buffer.from(crypto.hkdfSync('sha256', i, s, inf, n));
+  const ikm = hk(a.auth, a.e.computeSecret(pub), Buffer.concat([Buffer.from('WebPush: info\0'), a.e.getPublicKey(), pub]), 32);
+  const d = crypto.createDecipheriv('aes-128-gcm', hk(sel, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), hk(sel, ikm, Buffer.from('Content-Encoding: nonce\0'), 12));
+  d.setAuthTag(c.subarray(-16)); const o = Buffer.concat([d.update(c.subarray(0, -16)), d.final()]);
+  A.equal(o.at(-1), 2); return JSON.parse(o.subarray(0, -1));
+}
+function pret() {
+  const s = creer(); s.env.heure = Date.parse('2026-12-08T10:00:00Z');
+  A.equal(s.post({ action: 'demander', prenom: 'marie', nom: 'Responsable', jeton: J('a') }).statut, 'code');
+  A.equal(s.post({ action: 'demander', prenom: 'marie', nom: 'Responsable', code: 'faux', jeton: J('a') }).erreur, 'Code incorrect');
+  A.equal(s.post({ action: 'demander', prenom: 'marie', nom: 'Responsable', code: 'essai-marie', jeton: J('a') }).statut, 'ok');
+  return s;
+}
+function entrer(s, prenom, nom, j, m) {
+  A.equal(s.post({ action: 'demander', prenom, nom, jeton: j }).statut, 'attente');
+  const g = s.post({ action: 'etat', jeton: J('a') }).gestion, a = g.acces.filter(x => x.statut === 'attente').at(-1);
+  A.equal(a.propose, m); A.ok(s.post({ action: 'decider', id: a.id, ok: true, medecin: m, jeton: J('a') }).ok);
+}
+t('calendrier 2027', () => {
+  const C = creer().ctx.CALENDRIER, d = C.dates.map(x => x.d);
+  // 48 samedis + 48 dimanches jusqu'au 30/11, plus les fériés de semaine
+  A.equal(C.dates.filter(x => x.jour === 6).length, 48); A.equal(C.dates.filter(x => x.jour === 0).length, 48);
+  A.deepEqual(d.filter(x => ![0, 6].includes(new Date(x).getUTCDay())), ['2027-01-01', '2027-03-29', '2027-05-06', '2027-05-17', '2027-07-14', '2027-11-01', '2027-11-11']);
+  A.equal(C.periodes.reduce((n, p) => n + C.datesDe(p.id).length, 0), 103);
+});
+t('accès : rien avant validation, refus, pas de données des autres', () => {
+  const s = pret(), n = s.env.mails.length;
+  s.post({ action: 'demander', prenom: 'zoe', nom: 'Testard', jeton: J('b') });
+  A.equal(s.env.mails.length, n + 1);
+  const e = s.post({ action: 'etat', jeton: J('b') }); A.equal(e.statut, 'attente'); A.ok(!e.planning && !e.gestion);
+  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-02': 'Je veux' }, jeton: J('b') }).ok);
+  const a = s.post({ action: 'etat', jeton: J('a') }).gestion.acces.find(x => x.statut === 'attente');
+  s.post({ action: 'decider', id: a.id, ok: true, medecin: 'm1', jeton: J('a') });
+  const f = s.post({ action: 'etat', jeton: J('b') }); A.equal(f.statut, 'ok'); A.ok(!f.gestion && !f.moi.admin);
+  for (const x of ['decider', 'medecin', 'limite', 'message', 'planning']) A.match(s.post({ action: x, jeton: J('b') }).erreur, /Réservé/);
+  s.post({ action: 'decider', id: a.id, ok: false, jeton: J('a') });
+  A.equal(s.post({ action: 'etat', jeton: J('b') }).statut, 'refuse');
+  A.ok(!s.post({ action: 'demander', prenom: '=HYPERLINK', nom: 'x1', jeton: J('c') }).ok);
+});
+t('code : blocage après 10 essais', () => {
+  const s = creer(); for (let i = 0; i < 10; i++) s.post({ action: 'demander', prenom: 'Marie', nom: 'Responsable', code: 'x', jeton: J('a') });
+  A.match(s.post({ action: 'demander', prenom: 'Marie', nom: 'Responsable', code: 'essai-marie', jeton: J('a') }).erreur, /Trop/);
+});
+t('installation : code à usage unique', () => {
+  const s = pret(); entrer(s, 'Testard', 'Zoé', J('b'), 'm1');
+  const { code } = s.post({ action: 'installer', jeton: J('b') });
+  A.ok(s.post({ action: 'appairer', code, jeton: J('c') }).ok); A.equal(s.post({ action: 'etat', jeton: J('c') }).moi.id, 'm1');
+  A.ok(!s.post({ action: 'appairer', code, jeton: J('d') }).ok);
+});
+t('notification chiffrée et signée, lisible par le téléphone', () => {
+  const s = pret(), a = abo(), b = abo(); A.ok(s.post({ action: 'abonner', abonnement: a.s, jeton: J('a') }).ok);
+  entrer(s, 'Zoé', 'Testard', J('b'), 'm1');
+  A.deepEqual(dechiffrer(s.env.envois.at(-1).payload, a), { titre: "Demande d'accès", texte: 'Zoé Testard demande à se connecter.', lien: '#gestion/acces' });
+  A.ok(!s.post({ action: 'abonner', abonnement: { ...b.s, endpoint: 'https://evil.example/push.apple.com/' }, jeton: J('b') }).ok);
+  A.ok(s.post({ action: 'abonner', abonnement: b.s, jeton: J('b') }).ok);
+  s.env.envois.length = 0;
+  const long = 'é'.repeat(700), r = s.post({ action: 'message', cible: 'tous', texte: long, jeton: J('a') });
+  A.equal(r.recus, 2); A.equal(dechiffrer(s.env.envois[1].payload, b).texte, long);
+  const m = s.env.envois[0].headers.Authorization.match(/^vapid t=(.+)\.(.+), k=(.+)$/);
+  const key = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: s.vapid.subarray(1, 33).toString('base64url'), y: s.vapid.subarray(33).toString('base64url') }, format: 'jwk' });
+  A.ok(crypto.verify('sha256', Buffer.from(m[1]), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(m[2], 'base64url')));
+  s.env.code = 410; s.post({ action: 'message', cible: 'tous', texte: 'x', jeton: J('a') });
+  A.equal(s.env.tables['Notifications'].length, 1);
+});
+t('date sans personne : alerte unique, en ignorant les médecins en pause', () => {
+  const s = pret(), noms = [['Zoé', 'Testard', 'b', 'm1'], ['Anne Lise', 'Exemple', 'c', 'm2'], ['Paul', 'Demo', 'd', 'm3'], ['Ines', 'Essai', 'e', 'm4']];
+  noms.forEach(([p, n, j, m]) => entrer(s, p, n, J(j), m)); s.env.mails.length = 0;
+  for (const j of 'abcd') s.post({ action: 'voeux', voeux: { '2027-01-02': 'Indisponible' }, jeton: J(j) });
+  A.equal(s.env.mails.length, 0);
+  s.post({ action: 'voeux', voeux: { '2027-01-02': 'Indisponible', '2027-01-03': 'Je veux' }, jeton: J('e') });
+  A.equal(s.env.mails.length, 1); A.match(s.env.mails[0].body, /samedi 2 janvier/);
+  s.post({ action: 'voeux', voeux: { '2027-01-09': 'Disponible' }, jeton: J('e') }); A.equal(s.env.mails.length, 1);
+  // date limite dépassée : les dates sans réponse sont signalées à leur tour
+  s.post({ action: 'limite', periode: 'p1', limite: '2026-12-15', jeton: J('a') }); s.env.mails.length = 0;
+  s.env.heure = Date.parse('2026-12-13T08:00:00Z'); s.ctx.chaqueMatin(); A.equal(s.env.mails.length, 1); A.match(s.env.mails[0].body, /reste 2 jours/);
+  s.env.heure = Date.parse('2026-12-16T08:00:00Z'); s.ctx.chaqueMatin(); A.equal(s.env.mails.length, 2); A.match(s.env.mails[1].subject, /dates sans personne/);
+  const l = s.post({ action: 'etat', jeton: J('a') }).gestion.sansPersonne; A.ok(l.includes('2027-01-02') && !l.includes('2027-01-03') && !l.includes('2027-01-09') && !l.includes('2027-03-06'));
+});
+t('rappels, planning et verrouillage', () => {
+  const s = pret(); entrer(s, 'Zoé', 'Testard', J('b'), 'm1'); entrer(s, 'Lou', 'Pause', J('f'), 'm5');
+  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-02': 'Je veux' }, jeton: J('f') }).ok);
+  const r = s.post({ action: 'message', cible: 'p1', periode: 'p1', rappel: 7, texte: 'Il ne vous reste que 7 jours', jeton: J('a') });
+  A.equal(r.periodes[0].limite, '2026-12-15'); A.ok(r.periodes[0].rappel7);
+  A.equal(s.post({ action: 'etat', jeton: J('b') }).messages.length, 1); A.equal(s.post({ action: 'etat', jeton: J('f') }).messages.length, 0);
+  s.post({ action: 'planning', periode: 'p1', gardes: { '2027-01-02': 'm1' }, jeton: J('a') });
+  A.deepEqual(s.post({ action: 'etat', jeton: J('b') }).planning, {});
+  s.post({ action: 'planning', periode: 'p1', gardes: { '2027-01-02': 'm1' }, publie: true, jeton: J('a') });
+  A.equal(s.post({ action: 'etat', jeton: J('f') }).planning['2027-01-02'].nom, 'Zoé TESTARD');
+  A.deepEqual(s.post({ action: 'voeux', voeux: { '2027-01-03': 'Je veux', '2027-03-06': 'Je veux' }, jeton: J('b') }).refus, ['2027-01-03']);
+});

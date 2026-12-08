@@ -1,0 +1,4 @@
+.DS_Store
+prive/
+node_modules/
+outils/google.json
