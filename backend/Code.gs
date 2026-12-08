@@ -80,6 +80,7 @@ function doPost(e) {
     if (typeof d.cle !== 'string' || empreinte_(d.cle) !== CLE_EMPREINTE) throw new Error('Site réservé');
     if (typeof d.jeton !== 'string' || !/^[a-f0-9]{64}$/.test(d.jeton)) throw new Error('Connexion invalide');
     if (d.action === 'etat') out = etat_(d);
+    else if (d.action === 'testerNotif') out = testerNotif_(d);
     else {
       var lock = LockService.getScriptLock(), notifs = [];
       lock.waitLock(25000);
@@ -326,16 +327,39 @@ function envoyer_(n) {
   } catch (e) { console.error('Notification : ' + e); return 0; }
 }
 
+function testerNotif_(d) {
+  var acces = trouver_(lire_('Accès'), 'empreinte', empreinte_(d.jeton));
+  if (!acces || acces.statut !== 'ok') throw new Error('Accès non validé');
+  if (acces.admin !== 'oui') throw new Error('Réservé à la responsable du planning');
+  var sub = lire_('Notifications').filter(function (x) { return x.acces === acces.id; });
+  if (!sub.length) throw new Error('Activez d\'abord les notifications sur cet appareil');
+  var r = pousser_(sub, { titre: 'Demande d\'accès', texte: 'Les notifications pour les demandes d\'accès fonctionnent bien.', lien: '#gestion/acces' });
+  if (r.morts.length) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { ecrire_('Notifications', lire_('Notifications').filter(function (x) { return r.morts.indexOf(x.adresse) < 0; })); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  }
+  if (!r.envoyes.length) throw new Error('Notification non reçue' + (r.erreurs && r.erreurs.length ? ' (' + r.erreurs[0] + ')' : '') + '. Réactivez les notifications.');
+  return { ok: true };
+}
+
 function programmer_() {
   if (ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'chaqueMatin'; })) return;
   ScriptApp.newTrigger('chaqueMatin').timeBased().everyDays(1).atHour(9).inTimezone('Europe/Paris').create();
 }
-/* Tous les matins : dates sans personne une fois la date limite passée, et « c'est le moment d'envoyer le rappel » à J-7 et J-2. */
+/* Tous les matins : demandes d'accès en attente, dates sans personne une fois la date limite passée, et « c'est le moment d'envoyer le rappel » à J-7 et J-2. */
 function chaqueMatin() {
   var notifs = [], lock = LockService.getScriptLock(), auj = aujourdhui_();
   lock.waitLock(25000);
   try {
     alerter_(notifs);
+    var att = lire_('Accès').filter(function (a) { return a.statut === 'attente'; });
+    if (att.length) notifs.push({
+      admin: true,
+      titre: att.length > 1 ? att.length + ' demandes d\'accès en attente' : 'Une demande d\'accès en attente',
+      texte: att.slice(0, 6).map(function (a) { return a.prenom + ' ' + a.nom; }).join(', ') + (att.length > 6 ? '…' : '') + '.',
+      lien: '#gestion/acces'
+    });
     lire_('Périodes').forEach(function (p) {
       if (!p.limite || p.publie) return;
       var j = ecart_(auj, p.limite);

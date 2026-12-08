@@ -97,3 +97,24 @@ t('rappels, planning et verrouillage', () => {
   A.equal(s.post({ action: 'etat', jeton: J('f') }).planning['2027-01-02'].nom, 'Zoé TESTARD');
   A.deepEqual(s.post({ action: 'voeux', voeux: { '2027-01-03': 'Je veux', '2027-03-06': 'Je veux' }, jeton: J('b') }).refus, ['2027-01-03']);
 });
+t('notifications demandes d\'accès : test admin, rappel matinal et apostrophe Sheets', () => {
+  const s = pret(), a = abo();
+  entrer(s, 'Zoé', 'Testard', J('b'), 'm1');
+  A.match(s.post({ action: 'testerNotif', jeton: J('b') }).erreur, /Réservé/);
+  A.match(s.post({ action: 'testerNotif', jeton: J('a') }).erreur, /Activez/);
+  A.ok(s.post({ action: 'abonner', abonnement: a.s, jeton: J('a') }).ok);
+  A.ok(s.post({ action: 'testerNotif', jeton: J('a') }).ok);
+  A.equal(dechiffrer(s.env.envois.at(-1).payload, a).lien, '#gestion/acces');
+  // rappel matinal si une demande d'accès reste en attente
+  s.post({ action: 'demander', prenom: 'Paul', nom: 'Demo', jeton: J('d') });
+  s.env.envois.length = 0;
+  s.ctx.chaqueMatin();
+  A.equal(s.env.envois.length, 1);
+  A.match(dechiffrer(s.env.envois[0].payload, a).titre, /demande d'accès en attente/i);
+  // apostrophe initiale éventuelle sur une clé base64url dans Sheets
+  A.deepEqual(s.ctx.deb64_("'" + a.s.keys.auth), s.ctx.deb64_(a.s.keys.auth));
+  // abonnement expiré (410) nettoyé par testerNotif
+  s.env.code = 410;
+  A.ok(!s.post({ action: 'testerNotif', jeton: J('a') }).ok);
+  A.equal(s.post({ action: 'etat', jeton: J('a') }).notifs, false);
+});

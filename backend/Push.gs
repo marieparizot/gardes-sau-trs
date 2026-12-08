@@ -52,7 +52,7 @@ function oct32_(n) {
 }
 function utf_(s) { return non_(Utilities.newBlob(s).getBytes()); }
 function b64_(a) { return Utilities.base64EncodeWebSafe(sig_(a)).replace(/=+$/, ''); }
-function deb64_(s) { s = String(s).replace(/=+$/, ''); while (s.length % 4) s += '='; return non_(Utilities.base64DecodeWebSafe(s)); }
+function deb64_(s) { s = String(s).replace(/^'+/, '').replace(/=+$/, ''); while (s.length % 4) s += '='; return non_(Utilities.base64DecodeWebSafe(s)); }
 function sha_(a) { return non_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sig_(a))); }
 function hmac_(cle, a) { return non_(Utilities.computeHmacSha256Signature(sig_(a), sig_(cle))); }
 function alea_() { return sha_(utf_([0, 0, 0, 0].map(function () { return Utilities.getUuid(); }).join())); }
@@ -162,15 +162,15 @@ function pousser_(abonnes, notif) {
       suivis.push(a);
     } catch (e) { console.error('Notification non préparée : ' + e); }
   });
-  var out = { envoyes: [], morts: [] };
+  var out = { envoyes: [], morts: [], erreurs: [] };
   if (!req.length) return out;
   try {
     UrlFetchApp.fetchAll(req).forEach(function (r, i) {
       var c = r.getResponseCode();
       if (c >= 200 && c < 300) out.envoyes.push(suivis[i].acces);
       else if (c === 404 || c === 410) out.morts.push(suivis[i].adresse);
-      else console.error('Notification refusée : ' + c + ' ' + r.getContentText().slice(0, 200));
+      else { var msg = c + (r.getContentText() ? ' ' + r.getContentText().slice(0, 120) : ''); out.erreurs.push(msg); console.error('Notification refusée : ' + msg); }
     });
-  } catch (e) { console.error('Envoi des notifications impossible : ' + e); }
+  } catch (e) { out.erreurs.push(String(e)); console.error('Envoi des notifications impossible : ' + e); }
   return out;
 }

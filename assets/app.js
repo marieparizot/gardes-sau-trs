@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var C = CALENDRIER, VERSION = 3, API = window.CONFIG.API_URL;
+  var C = CALENDRIER, VERSION = 4, API = window.CONFIG.API_URL;
   var app = document.getElementById('app'), S = null, jeton = lit('jeton'), file = lit('file') || {}, brouillon = null, envoi = '', dernierEnvoi = null, codeInstall = '';
   var JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   var MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -91,7 +91,7 @@
       html += '<button class="dossier gestion" data-va="gestion"><b>Gestion</b><span' + (l.length ? ' class="alerte"' : '') + '>' + (l.join(', ') || 'Accès, rappels, messages et planning') + '</span></button>';
     }
     html += '</div>';
-    if (!S.notifs || !(window.Notification && Notification.permission === 'granted')) html += '<h2>Recevoir les rappels</h2><p class="doux">Un rappel avant la date limite, et un message à la sortie du planning.</p>' + boutonNotif();
+    if (!S.notifs || !(window.Notification && Notification.permission === 'granted')) html += '<h2>Recevoir les notifications</h2><p class="doux">' + (S.moi.admin ? 'Demandes d\'accès, dates sans personne, rappels et sortie du planning.' : 'Un rappel avant la date limite, et un message à la sortie du planning.') + '</p>' + boutonNotif();
     if (S.messages.length) html += '<p><button class="lien" data-va="messages">Tous les messages</button></p>';
     return html + '</main>';
   }
@@ -154,12 +154,16 @@
   }
   function gestionAcces() {
     var l = attente(), ok = S.gestion.acces.filter(function (a) { return a.statut === 'ok' && !a.moi; });
+    var actifsNotifs = S.notifs && window.Notification && Notification.permission === 'granted';
     return '<main>' + retour('gestion', 'Gestion') + '<h1>Demandes d\'accès</h1>' + (l.map(function (a) {
       var deja = ok.some(function (x) { return x.medecin === a.propose; });
       return '<div class="carte"><b>' + h(a.prenom + ' ' + a.nom) + '</b><p class="doux">' + (!a.propose ? 'Ce nom n\'est pas dans la liste : choisissez le médecin correspondant.' : deja ? 'Déjà connecté sur un autre appareil. En cas de doute, demandez-lui confirmation.' : 'Reconnu dans la liste des médecins.') + '</p>' +
         '<label for="s' + a.id + '">Médecin</label><select class="champ" id="s' + a.id + '"><option value="">Choisir</option>' + S.gestion.medecins.filter(function (m) { return !m.responsable; }).map(function (m) { return '<option value="' + h(m.id) + '"' + (m.id === a.propose ? ' selected' : '') + '>' + h(nom(m)) + '</option>'; }).join('') + '<option value="nouveau">Ajouter comme nouveau médecin</option></select>' +
         '<div class="rangee"><button class="btn" data-a="accepter" data-id="' + a.id + '">Accepter</button><button class="btn clair" data-a="refuser" data-id="' + a.id + '">Refuser</button></div></div>';
     }).join('') || '<p class="doux">Aucune demande en attente.</p>') +
+      '<h2>Notifications</h2><div class="carte">' + (actifsNotifs ?
+        '<p class="doux">Vous recevez une notification sur cet appareil à chaque nouvelle demande d\'accès.</p><button class="btn clair large" data-a="testerNotif">Envoyer une notification de test</button>' :
+        '<p class="doux">Activez les notifications pour être prévenue tout de suite sur cet appareil à chaque demande d\'accès (sinon vous recevez un e-mail).</p>' + boutonNotif()) + '</div>' +
       (ok.length ? '<h2>Appareils connectés</h2><div class="liste">' + ok.map(function (a) { return '<div class="ligne"><span>' + h(nom(med(a.medecin)) || a.prenom + ' ' + a.nom) + '<small>Depuis le ' + h(dateLibre(a.cree)) + '</small></span><button class="lien" data-a="retirer" data-id="' + a.id + '">Retirer</button></div>'; }).join('') + '</div>' : '') + '</main>';
   }
   function gestionMedecins() {
@@ -256,10 +260,21 @@
         function (e) { planEnCours--; info('Non enregistré. ' + e.message); if (!planEnCours) charger(); });
   }
 
-  function cleOctets(s) { var b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, function (c) { return c.charCodeAt(0); }); }
+  function cleOctets(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var b = atob(s);
+    return Uint8Array.from(b, function (c) { return c.charCodeAt(0); });
+  }
   function abonner() {
-    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription().then(function (s) { return s || r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleOctets(S.vapid) }); }); })
-      .then(function (s) { return api({ action: 'abonner', abonnement: s.toJSON() }); }).then(function () { S.notifs = true; garde('etat', S); });
+    return navigator.serviceWorker.ready.then(function (r) {
+      return r.pushManager.getSubscription().then(function (s) {
+        var creer = function () { return r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleOctets(S.vapid) }); };
+        if (s && !S.notifs) return s.unsubscribe().catch(function () {}).then(creer);
+        return s || creer();
+      });
+    }).then(function (s) { return api({ action: 'abonner', abonnement: s.toJSON() }); })
+      .then(function () { S.notifs = true; garde('etat', S); });
   }
   function faire(b, o, ok) { if (b) b.disabled = true; return api(o).then(function (r) { recevoir(r); if (document.activeElement) document.activeElement.blur(); if (ok) ok(r); else dessiner(true); }).catch(function (e) { if (b) b.disabled = false; info(e.message); }); }
 
@@ -279,6 +294,10 @@
         etatEnvoi('Enregistrement…'); clearTimeout(pousserVoeux.t); pousserVoeux.t = setTimeout(pousserVoeux, 900); break;
       case 'notifs':
         Notification.requestPermission().then(function (r) { if (r !== 'granted') { dessiner(true); return; } b.disabled = true; return abonner().then(function () { info('Notifications activées'); dessiner(true); }); }).catch(function (x) { b.disabled = false; info(x.message || 'Activation impossible'); }); break;
+      case 'testerNotif':
+        b.disabled = true;
+        api({ action: 'testerNotif' }).then(function () { b.disabled = false; info('Notification envoyée'); })
+          .catch(function (x) { b.disabled = false; info(x.message); charger(); }); break;
       case 'accepter':
         var m = document.getElementById('s' + d.id).value; if (!m) { info('Choisissez le médecin correspondant'); break; }
         faire(b, { action: 'decider', id: d.id, ok: true, medecin: m }); break;
