@@ -68,6 +68,12 @@ function dateFr_(iso) {
   return ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][d.getUTCDay()] + ' ' + d.getUTCDate() + (d.getUTCDate() === 1 ? 'er ' : ' ') +
     ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][d.getUTCMonth()];
 }
+function part_(v) {
+  var s = String(v || '').trim().replace(',', '.').replace(/\s+/g, '');
+  if (s === '1/2' || s === '50%') return 0.5;
+  var n = Number(s);
+  return n > 0 && n <= 1 ? n : 1;
+}
 function periodeId_(id) { if (!CALENDRIER.periode(id)) throw new Error('Période inconnue'); return id; }
 
 /* ---------------- entrée ---------------- */
@@ -400,7 +406,7 @@ function etat_(d) {
     v.forEach(function (x) { (tous[x.date] = tous[x.date] || {})[x.medecin] = x.choix; });
     plan.forEach(function (x) { gardes[x.date] = x.medecin; });
     out.gestion = {
-      medecins: meds.map(function (m) { return { id: m.id, prenom: m.prenom, nom: m.nom, actif: m.statut === 'actif', part: Number(m.part) || 1, avant: Number(m.avant) || 0, responsable: m.responsable === 'oui', connecte: !!connectes[m.id], joint: !!joints[m.id] }; }),
+      medecins: meds.map(function (m) { return { id: m.id, prenom: m.prenom, nom: m.nom, actif: m.statut === 'actif', part: part_(m.part), avant: Number(m.avant) || 0, responsable: m.responsable === 'oui', connecte: !!connectes[m.id], joint: !!joints[m.id] }; }),
       acces: acces.map(function (x) {
         var m = meds.filter(function (y) { return memeNom_(y, x.prenom, x.nom); })[0];
         return { id: x.id, prenom: x.prenom, nom: x.nom, medecin: x.medecin, propose: m ? m.id : '', statut: x.statut, cree: x.cree, moi: x.id === a.id };

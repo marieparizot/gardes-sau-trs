@@ -41,3 +41,26 @@ t('chaîne de transfert multi-étapes pour atteindre l\'équilibre global', () =
   const p = r(d4, meds, v, {}, {});
   for (const i of 'abcd') A.equal(nb(p, i), 1);
 });
+t('assistantes partagées 50 % : exactement 2 fois moins de gardes que les autres', () => {
+  const d12 = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2027, 0, 9 + 7 * i)).toISOString().slice(0, 10));
+  const meds = [M('a'), M('b'), M('c', { part: 0.5 }), M('d', { part: 0.5 })];
+  const v = Object.fromEntries(d12.map(d => [d, { a: 'Disponible', b: 'Disponible', c: 'Je veux', d: 'Je veux' }]));
+  const p = r(d12, meds, v, {}, {});
+  A.equal(nb(p, 'a'), 4); A.equal(nb(p, 'b'), 4);
+  A.equal(nb(p, 'c'), 2); A.equal(nb(p, 'd'), 2);
+});
+t('assistantes partagées 50 % : reste à moitié même avec beaucoup plus de disponibilités sur toute l\'année', () => {
+  const d30 = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2027, 0, 9 + 7 * i)).toISOString().slice(0, 10));
+  const meds = [M('a'), M('b'), M('c'), M('d'), M('e', { part: 0.5 }), M('f', { part: 0.5 })];
+  // e et f (50%) mettent « Je veux » partout ; a..d (100%) n'ont que la moitié des dates dispo
+  const v = Object.fromEntries(d30.map((d, i) => [d, {
+    a: i % 2 === 0 ? 'Disponible' : 'Indisponible',
+    b: i % 2 === 1 ? 'Disponible' : 'Indisponible',
+    c: i % 3 !== 0 ? 'Disponible' : 'Indisponible',
+    d: i % 3 !== 1 ? 'Disponible' : 'Indisponible',
+    e: 'Je veux', f: 'Je veux'
+  }]));
+  const p = r(d30, meds, v, {}, {});
+  for (const i of 'abcd') A.equal(nb(p, i), 6);
+  for (const i of 'ef') A.equal(nb(p, i), 3);
+});

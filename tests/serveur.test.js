@@ -119,3 +119,13 @@ t('notifications demandes d\'accès : test admin, rappel matinal et apostrophe S
   A.ok(!s.post({ action: 'testerNotif', jeton: J('a') }).ok);
   A.equal(s.post({ action: 'etat', jeton: J('a') }).notifs, false);
 });
+t('assistantes partagées 50 % : création, bascule et lecture tolérante (0,5 / 50% / 1/2)', () => {
+  const s = pret();
+  const r1 = s.post({ action: 'medecin', medecin: { prenom: 'Camille', nom: 'Partagee', part: '0.5' }, jeton: J('a') });
+  const c = r1.gestion.medecins.find(m => m.nom === 'PARTAGEE');
+  A.equal(c.part, 0.5);
+  const r2 = s.post({ action: 'medecin', medecin: { id: c.id, part: '1' }, jeton: J('a') });
+  A.equal(r2.gestion.medecins.find(m => m.id === c.id).part, 1);
+  for (const v of ['0.5', '0,5', '50%', '50 %', '1/2']) A.equal(s.ctx.part_(v), 0.5);
+  for (const v of ['1', '', null, 'abc']) A.equal(s.ctx.part_(v), 1);
+});
