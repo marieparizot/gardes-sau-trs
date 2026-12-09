@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var C = CALENDRIER, VERSION = 8, API = window.CONFIG.API_URL;
+  var C = CALENDRIER, VERSION = 9, API = window.CONFIG.API_URL;
   var app = document.getElementById('app'), S = null, jeton = lit('jeton'), file = lit('file') || {}, brouillon = null, envoi = '', dernierEnvoi = null, codeInstall = '';
   var JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   var MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -82,7 +82,7 @@
     var t = !S.moi.actif ? 'Rien à remplir pour l\'instant' : ouvertes.length ? 'À compléter : ' + ouvertes[0].nom.toLowerCase() : 'Tout est rempli';
     var html = '<main><h1>Bonjour ' + h(S.moi.prenom) + '</h1><p class="doux">Gardes SAU 9h-21h, seniors des étages</p>';
     if (m && vus !== m.id) html += '<div class="carte"><p class="doux">Message du ' + h(dateLibre(m.cree)) + '</p><p class="message">' + h(m.texte) + '</p><button class="lien" data-a="vu" data-id="' + h(m.id) + '">J\'ai lu</button></div>';
-    html += '<div class="dossiers"><button class="dossier" style="--c:#1f5c5a" data-va="voeux"><b>Remplir mes désidératas</b><span>' + h(t) + '</span></button>' +
+    html += '<div class="dossiers">' + (S.moi.actif || !S.moi.admin ? '<button class="dossier" style="--c:#1f5c5a" data-va="voeux"><b>Remplir mes désidératas</b><span>' + h(t) + '</span></button>' : '') +
       '<button class="dossier" style="--c:#3f5f82" data-va="planning"><b>Planning de garde</b><span>' + (proch ? 'Ma prochaine garde : ' + h(jourLong(proch).toLowerCase()) : pub.length ? 'Voir les gardes' : 'Pas encore publié') + '</span></button>';
     if (S.moi.admin) {
       var a = attente().length, s = S.gestion.sansPersonne.length, l = [];
@@ -164,13 +164,13 @@
       '<h2>Notifications</h2><div class="carte">' + (actifsNotifs ?
         '<p class="doux">Vous recevez une notification sur cet appareil à chaque nouvelle demande d\'accès.</p><button class="btn clair large" data-a="testerNotif">Envoyer une notification de test</button>' :
         '<p class="doux">Activez les notifications pour être prévenue tout de suite sur cet appareil à chaque demande d\'accès (sinon vous recevez un e-mail).</p>' + boutonNotif()) + '</div>' +
-      (ok.length ? '<h2>Appareils connectés</h2><div class="liste">' + ok.map(function (a) { return '<div class="ligne"><span>' + h(nom(med(a.medecin)) || a.prenom + ' ' + a.nom) + '<small>Depuis le ' + h(dateLibre(a.cree)) + '</small></span><button class="lien" data-a="retirer" data-id="' + a.id + '">Retirer</button></div>'; }).join('') + '</div>' : '') + '</main>';
+      (ok.length ? '<h2>Appareils connectés</h2><div class="liste">' + ok.map(function (a) { var c = med(a.medecin), moiM = med(S.moi.id), prot = c && c.responsable && !(moiM && moiM.responsable); return '<div class="ligne"><span>' + h(nom(c) || a.prenom + ' ' + a.nom) + '<small>Depuis le ' + h(dateLibre(a.cree)) + '</small></span>' + (prot ? '' : '<button class="lien" data-a="retirer" data-id="' + a.id + '">Retirer</button>') + '</div>'; }).join('') + '</div>' : '') + '</main>';
   }
   function gestionMedecins() {
-    return '<main>' + retour('gestion', 'Gestion') + '<h1>Médecins</h1><p class="doux">« En pause » : sans désidératas ni garde. « 50 % » : 2× moins de gardes que les autres (assistantes partagées). Vous seule voyez cette page.</p><div class="liste">' + S.gestion.medecins.map(function (m) {
+    return '<main>' + retour('gestion', 'Gestion') + '<h1>Médecins</h1><p class="doux">« En pause » : sans désidératas ni garde. « 50 % » : 2× moins de gardes. « Gestion » : accès à la gestion du planning. Visible uniquement en gestion.</p><div class="liste">' + S.gestion.medecins.map(function (m) {
       var n = m.avant + Object.keys(S.gestion.gardes).filter(function (d) { return S.gestion.gardes[d] === m.id; }).length;
-      return '<div class="date"><strong>' + h(nom(m)) + '</strong><div class="noms">' + h([m.part < 1 ? '50 % (2× moins de gardes)' : '', n + (n > 1 ? ' gardes' : ' garde') + ' depuis novembre 2026', m.joint ? 'notifications actives' : m.connecte ? 'connecté, sans notifications' : 'pas encore connecté'].filter(Boolean).join(', ')) + '</div>' +
-        '<div class="choix" style="grid-template-columns:1fr 1fr 1fr">' + [['statut', 'actif', 'Actif', m.actif], ['statut', 'pause', 'En pause', !m.actif], ['part', m.part < 1 ? '1' : '0.5', '50 %', m.part < 1]].map(function (b) { return '<button style="--k:var(--accent)" data-a="medecin" data-id="' + h(m.id) + '" data-k="' + b[0] + '" data-v="' + b[1] + '" aria-pressed="' + b[3] + '">' + b[2] + '</button>'; }).join('') + '</div></div>';
+      return '<div class="date"><strong>' + h(nom(m)) + '</strong><div class="noms">' + h([m.gestion ? 'gestion du planning' : '', !m.actif ? 'ne fait pas de garde' : m.part < 1 ? '50 % (2× moins de gardes)' : '', (m.actif || n > 0) ? n + (n > 1 ? ' gardes' : ' garde') + ' depuis novembre 2026' : '', m.joint ? 'notifications actives' : m.connecte ? 'connecté, sans notifications' : 'pas encore connecté'].filter(Boolean).join(', ')) + '</div>' +
+        '<div class="choix" style="grid-template-columns:1fr 1.25fr .9fr 1.15fr">' + [['statut', 'actif', 'Actif', m.actif, false], ['statut', 'pause', 'En pause', !m.actif, false], ['part', m.part < 1 ? '1' : '0.5', '50 %', m.part < 1, false], ['gestion', m.gestion ? '' : 'oui', 'Gestion', m.gestion, m.responsable || m.id === S.moi.id]].map(function (b) { return '<button style="--k:var(--accent)" data-a="medecin" data-id="' + h(m.id) + '" data-k="' + b[0] + '" data-v="' + b[1] + '" aria-pressed="' + b[3] + '"' + (b[4] ? ' disabled' : '') + '>' + b[2] + '</button>'; }).join('') + '</div></div>';
     }).join('') + '</div><h2>Ajouter un médecin</h2><form id="f-medecin" class="carte"><label for="mp">Prénom</label><input class="champ" id="mp" required maxlength="40" autocomplete="off"><label for="mn">Nom</label><input class="champ" id="mn" required maxlength="40" autocomplete="off"><label class="radio" style="margin-top:12px"><input type="checkbox" id="mp50">Assistante partagée 50 % (2× moins de gardes)</label><p></p><button class="btn large">Ajouter</button></form></main>';
   }
   function gestionPeriode(p) {
@@ -182,7 +182,7 @@
       (q.limite ? '<p class="doux">' + (reste(q.limite) > 1 ? 'Dans ' + reste(q.limite) + ' jours' : reste(q.limite) === 1 ? 'Demain' : reste(q.limite) === 0 ? 'Aujourd\'hui' : 'Passée') + '</p>' : '') +
       '<p>' + (m.length ? '<b>Pas encore fini (' + m.length + ') :</b> ' + h(m.map(nom).join(', ')) : 'Tout le monde a rempli cette période.') + '</p>' + (m.length && !q.publie ? '<div class="rangee">' + rappel(7) + rappel(2) + '</div>' : '') + '</div>' +
       '<h2>Planning</h2><div class="carte"><p class="doux">« Proposer » remplit les dates vides à partir des désidératas, en équilibrant les gardes de l\'année (2× moins pour les 50 %). Vous pouvez ensuite changer chaque date.</p><div class="rangee"><button class="btn' + (vides ? '' : ' clair') + '" data-a="proposer" data-p="' + p + '">Proposer un planning</button>' +
-      '<button class="btn' + (vides || q.publie ? ' clair' : '') + '" data-a="publier" data-p="' + p + '">' + (q.publie ? 'Dépublier' : 'Publier') + '</button></div><p class="doux num">' + (vides ? vides + (vides > 1 ? ' dates à pourvoir' : ' date à pourvoir') : 'Toutes les dates sont pourvues') + (q.publie ? '. En ligne : vos changements sont visibles tout de suite.' : '. Visible par vous seule avant publication.') + '</p>' +
+      '<button class="btn' + (vides || q.publie ? ' clair' : '') + '" data-a="publier" data-p="' + p + '">' + (q.publie ? 'Dépublier' : 'Publier') + '</button></div><p class="doux num">' + (vides ? vides + (vides > 1 ? ' dates à pourvoir' : ' date à pourvoir') : 'Toutes les dates sont pourvues') + (q.publie ? '. En ligne : vos changements sont visibles tout de suite.' : '. Visible uniquement en gestion avant publication.') + '</p>' +
       (vides < C.datesDe(p).length && !q.publie ? '<button class="lien" data-a="vider" data-p="' + p + '">Effacer et recommencer</button>' : '') + '</div>';
     html += parMois(p, function (x) {
       var v = G.voeux[x.d] || {}, g = { 'Je veux': [], 'Disponible': [], '': [], 'Indisponible': [] }, c = G.gardes[x.d];

@@ -129,3 +129,26 @@ t('assistantes partagées 50 % : création, bascule et lecture tolérante (0,5 /
   for (const v of ['0.5', '0,5', '50%', '50 %', '1/2']) A.equal(s.ctx.part_(v), 0.5);
   for (const v of ['1', '', null, 'abc']) A.equal(s.ctx.part_(v), 1);
 });
+t('co-gestionnaire sans garde : accès gestion sans code personnel, sans désidératas, responsable principale protégée', () => {
+  const s = pret();
+  entrer(s, 'Lou', 'Pause', J('f'), 'm5');
+  A.equal(s.post({ action: 'etat', jeton: J('f') }).moi.admin, false);
+  // activer le rôle gestion sur m5 (déjà en pause)
+  const r1 = s.post({ action: 'medecin', medecin: { id: 'm5', statut: 'pause', gestion: 'oui' }, jeton: J('a') });
+  A.equal(r1.gestion.medecins.find(m => m.id === 'm5').gestion, true);
+  // m5 a aussitôt l'accès gestion sans se reconnecter, reste non actif (pas de désidératas)
+  const ef = s.post({ action: 'etat', jeton: J('f') });
+  A.equal(ef.moi.admin, true); A.equal(ef.moi.actif, false); A.ok(ef.gestion);
+  A.ok(s.post({ action: 'limite', periode: 'p1', limite: '2026-12-20', jeton: J('f') }).ok);
+  // m5 ne peut ni modifier le rôle de la responsable principale ni retirer son accès
+  A.ok(!s.post({ action: 'medecin', medecin: { id: 'm0', gestion: '' }, jeton: J('f') }).ok);
+  const accMarie = ef.gestion.acces.find(x => x.medecin === 'm0');
+  A.ok(!s.post({ action: 'decider', id: accMarie.id, ok: false, jeton: J('f') }).ok);
+  // un nouvel appareil validé pour m5 hérite automatiquement de admin='oui'
+  entrer(s, 'Lou', 'Pause', J('9'), 'm5');
+  A.equal(s.post({ action: 'etat', jeton: J('9') }).moi.admin, true);
+  // retrait du rôle gestion coupe immédiatement tous ses appareils
+  A.ok(s.post({ action: 'medecin', medecin: { id: 'm5', gestion: '' }, jeton: J('a') }).ok);
+  A.equal(s.post({ action: 'etat', jeton: J('f') }).moi.admin, false);
+  A.equal(s.post({ action: 'etat', jeton: J('9') }).moi.admin, false);
+});

@@ -118,7 +118,7 @@ function agir_(d, notifs) {
   if (acces.admin !== 'oui') throw new Error('Réservé à la responsable du planning');
   switch (d.action) {
     case 'decider': return decider_(d, notifs, acces);
-    case 'medecin': return medecin_(d, notifs);
+    case 'medecin': return medecin_(d, notifs, acces);
     case 'limite': return limite_(d, notifs);
     case 'message': return message_(d, notifs);
     case 'planning': return planning_(d, notifs);
@@ -162,17 +162,19 @@ function decider_(d, notifs, moi) {
   var acces = lire_('Accès'), a = trouver_(acces, 'id', String(d.id));
   if (!a) throw new Error('Demande introuvable');
   if (a.id === moi.id) throw new Error('Vous ne pouvez pas retirer votre propre accès ici');
+  var meds = lire_('Médecins'), moiMed = trouver_(meds, 'id', moi.medecin), cibleMed = trouver_(meds, 'id', a.medecin);
+  if (!d.ok && cibleMed && cibleMed.responsable === 'oui' && !(moiMed && moiMed.responsable === 'oui')) throw new Error('Réservé à la responsable principale');
   if (d.ok) {
-    var meds = lire_('Médecins'), m = trouver_(meds, 'id', String(d.medecin));
+    var m = trouver_(meds, 'id', String(d.medecin));
     if (d.medecin === 'nouveau') {
       m = { id: id_(), prenom: a.prenom, nom: a.nom.toUpperCase(), statut: 'actif', part: '1', avant: '0', responsable: '' };
       meds.push(m); ecrire_('Médecins', meds);
     }
     if (!m) throw new Error('Choisissez le médecin correspondant');
     if (m.responsable === 'oui') throw new Error('Ce compte demande le code personnel');
-    a.statut = 'ok'; a.medecin = m.id;
+    a.statut = 'ok'; a.medecin = m.id; a.admin = m.responsable === 'gestion' ? 'oui' : '';
   } else {
-    a.statut = 'refuse';
+    a.statut = 'refuse'; a.admin = '';
     ecrire_('Notifications', lire_('Notifications').filter(function (n) { return n.acces !== a.id; }));
   }
   ecrire_('Accès', acces);
@@ -239,7 +241,7 @@ function alerter_(notifs) {
 }
 
 /* ---------------- responsable ---------------- */
-function medecin_(d, notifs) {
+function medecin_(d, notifs, moi) {
   var l = lire_('Médecins'), x = d.medecin || {}, m = trouver_(l, 'id', String(x.id || ''));
   if (!m) {
     var prenom = nomPropre_(x.prenom), nom = nomPropre_(x.nom).toUpperCase();
@@ -249,6 +251,21 @@ function medecin_(d, notifs) {
   }
   if (x.statut === 'actif' || x.statut === 'pause') m.statut = x.statut;
   if (x.part === '1' || x.part === '0.5') m.part = x.part;
+  if (x.gestion === true || x.gestion === false || x.gestion === 'oui' || x.gestion === '') {
+    var veux = x.gestion === true || x.gestion === 'oui';
+    if (m.responsable === 'oui') throw new Error('Impossible de modifier le rôle de la responsable principale');
+    var moiMed = moi && trouver_(l, 'id', moi.medecin);
+    if (!veux && moiMed && moiMed.id === m.id) throw new Error('Vous ne pouvez pas retirer votre propre accès de gestion');
+    m.responsable = veux ? 'gestion' : '';
+    var acc = lire_('Accès'), mod = false;
+    acc.forEach(function (a) {
+      if (a.medecin === m.id && a.statut === 'ok') {
+        var nv = veux ? 'oui' : '';
+        if (a.admin !== nv) { a.admin = nv; mod = true; }
+      }
+    });
+    if (mod) ecrire_('Accès', acc);
+  }
   ecrire_('Médecins', l);
   alerter_(notifs);
   return etat_(d);
@@ -406,7 +423,7 @@ function etat_(d) {
     v.forEach(function (x) { (tous[x.date] = tous[x.date] || {})[x.medecin] = x.choix; });
     plan.forEach(function (x) { gardes[x.date] = x.medecin; });
     out.gestion = {
-      medecins: meds.map(function (m) { return { id: m.id, prenom: m.prenom, nom: m.nom, actif: m.statut === 'actif', part: part_(m.part), avant: Number(m.avant) || 0, responsable: m.responsable === 'oui', connecte: !!connectes[m.id], joint: !!joints[m.id] }; }),
+      medecins: meds.map(function (m) { return { id: m.id, prenom: m.prenom, nom: m.nom, actif: m.statut === 'actif', part: part_(m.part), avant: Number(m.avant) || 0, responsable: m.responsable === 'oui', gestion: m.responsable === 'oui' || m.responsable === 'gestion', connecte: !!connectes[m.id], joint: !!joints[m.id] }; }),
       acces: acces.map(function (x) {
         var m = meds.filter(function (y) { return memeNom_(y, x.prenom, x.nom); })[0];
         return { id: x.id, prenom: x.prenom, nom: x.nom, medecin: x.medecin, propose: m ? m.id : '', statut: x.statut, cree: x.cree, moi: x.id === a.id };
