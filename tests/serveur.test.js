@@ -16,8 +16,14 @@ function pret() {
   A.equal(s.post({ action: 'demander', prenom: 'marie', nom: 'Responsable', code: 'essai-marie', jeton: J('a') }).statut, 'ok');
   return s;
 }
-function entrer(s, prenom, nom, j, m) {
-  A.equal(s.post({ action: 'demander', prenom, nom, jeton: j }).statut, 'attente');
+function entrer(s, prenom, nom, j, m, attente = false) {
+  const r = s.post({ action: 'demander', prenom, nom, jeton: j });
+  if (!attente) {
+    A.equal(r.statut, 'ok');
+    A.equal(s.post({ action: 'etat', jeton: j }).moi.id, m);
+    return;
+  }
+  A.equal(r.statut, 'attente');
   const g = s.post({ action: 'etat', jeton: J('a') }).gestion, a = g.acces.filter(x => x.statut === 'attente').at(-1);
   A.equal(a.propose, m); A.ok(s.post({ action: 'decider', id: a.id, ok: true, medecin: m, jeton: J('a') }).ok);
 }
@@ -29,18 +35,30 @@ t('calendrier 2027', () => {
   A.deepEqual(d.filter(x => ![0, 6].includes(new Date(x).getUTCDay())), ['2027-03-29', '2027-05-06', '2027-05-17', '2027-07-14', '2027-11-01', '2027-11-11']);
   A.equal(C.periodes.reduce((n, p) => n + C.datesDe(p.id).length, 0), 100);
 });
-t('accès : rien avant validation, refus, pas de données des autres', () => {
+t('accès : médecin connu connecté directement, inconnu en attente, variante déjà validée reconnue', () => {
   const s = pret(), n = s.env.mails.length;
-  s.post({ action: 'demander', prenom: 'zoe', nom: 'Testard', jeton: J('b') });
+  // médecin connu (casse/accents ignorés) : accès immédiat sans mail de demande
+  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'Testard', jeton: J('b') }).statut, 'ok');
+  A.equal(s.env.mails.length, n);
+  const f = s.post({ action: 'etat', jeton: J('b') }); A.equal(f.statut, 'ok'); A.equal(f.moi.id, 'm1'); A.ok(!f.gestion && !f.moi.admin);
+  // il retrouve ses désidératas sur un nouvel appareil sans redemander l'accès
+  A.ok(s.post({ action: 'voeux', voeux: { '2027-01-09': 'Je veux' }, jeton: J('b') }).ok);
+  A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'TESTARD', jeton: J('1') }).statut, 'ok');
+  A.equal(s.post({ action: 'etat', jeton: J('1') }).voeux['2027-01-09'], 'Je veux');
+  for (const x of ['decider', 'medecin', 'limite', 'message', 'planning']) A.match(s.post({ action: x, jeton: J('b') }).erreur, /Réservé/);
+  // nom inconnu (ou nom d'usage non encore validé) : reste en attente et prévient la responsable
+  A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'Testard-Dupont', jeton: J('2') }).statut, 'attente');
   A.equal(s.env.mails.length, n + 1);
-  const e = s.post({ action: 'etat', jeton: J('b') }); A.equal(e.statut, 'attente'); A.ok(!e.planning && !e.gestion);
-  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-09': 'Je veux' }, jeton: J('b') }).ok);
+  const e = s.post({ action: 'etat', jeton: J('2') }); A.equal(e.statut, 'attente'); A.ok(!e.planning && !e.gestion);
+  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-10': 'Je veux' }, jeton: J('2') }).ok);
+  // une fois validé par Marie, la variante est aussi reconnue automatiquement ensuite
   const a = s.post({ action: 'etat', jeton: J('a') }).gestion.acces.find(x => x.statut === 'attente');
   s.post({ action: 'decider', id: a.id, ok: true, medecin: 'm1', jeton: J('a') });
-  const f = s.post({ action: 'etat', jeton: J('b') }); A.equal(f.statut, 'ok'); A.ok(!f.gestion && !f.moi.admin);
-  for (const x of ['decider', 'medecin', 'limite', 'message', 'planning']) A.match(s.post({ action: x, jeton: J('b') }).erreur, /Réservé/);
+  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'testard dupont', jeton: J('3') }).statut, 'ok');
+  A.equal(s.post({ action: 'etat', jeton: J('3') }).moi.id, 'm1');
+  // retrait d'un appareil et rejet des caractères interdits
   s.post({ action: 'decider', id: a.id, ok: false, jeton: J('a') });
-  A.equal(s.post({ action: 'etat', jeton: J('b') }).statut, 'refuse');
+  A.equal(s.post({ action: 'etat', jeton: J('2') }).statut, 'refuse');
   A.ok(!s.post({ action: 'demander', prenom: '=HYPERLINK', nom: 'x1', jeton: J('c') }).ok);
 });
 t('sans la clé du lien, le serveur refuse tout', () => {
@@ -59,8 +77,10 @@ t('installation : code à usage unique', () => {
 });
 t('notification chiffrée et signée, lisible par le téléphone', () => {
   const s = pret(), a = abo(), b = abo(); A.ok(s.post({ action: 'abonner', abonnement: a.s, jeton: J('a') }).ok);
-  entrer(s, 'Zoé', 'Testard', J('b'), 'm1');
-  A.deepEqual(dechiffrer(s.env.envois.at(-1).payload, a), { titre: "Demande d'accès", texte: 'Zoé Testard demande à se connecter.', lien: '#gestion/acces' });
+  A.equal(s.post({ action: 'demander', prenom: 'Nouveau', nom: 'Inconnu', jeton: J('b') }).statut, 'attente');
+  A.deepEqual(dechiffrer(s.env.envois.at(-1).payload, a), { titre: "Demande d'accès", texte: 'Nouveau Inconnu demande à se connecter.', lien: '#gestion/acces' });
+  const acc = s.post({ action: 'etat', jeton: J('a') }).gestion.acces.find(x => x.statut === 'attente');
+  A.ok(s.post({ action: 'decider', id: acc.id, ok: true, medecin: 'm1', jeton: J('a') }).ok);
   A.ok(!s.post({ action: 'abonner', abonnement: { ...b.s, endpoint: 'https://evil.example/push.apple.com/' }, jeton: J('b') }).ok);
   A.ok(s.post({ action: 'abonner', abonnement: b.s, jeton: J('b') }).ok);
   s.env.envois.length = 0;
@@ -107,7 +127,7 @@ t('notifications demandes d\'accès : test admin, rappel matinal et apostrophe S
   A.ok(s.post({ action: 'testerNotif', jeton: J('a') }).ok);
   A.equal(dechiffrer(s.env.envois.at(-1).payload, a).lien, '#gestion/acces');
   // rappel matinal si une demande d'accès reste en attente
-  s.post({ action: 'demander', prenom: 'Paul', nom: 'Demo', jeton: J('d') });
+  A.equal(s.post({ action: 'demander', prenom: 'Nouveau', nom: 'Medecin', jeton: J('d') }).statut, 'attente');
   s.env.envois.length = 0;
   s.ctx.chaqueMatin();
   A.equal(s.env.envois.length, 1);
@@ -144,8 +164,8 @@ t('co-gestionnaire sans garde : accès gestion sans code personnel, sans désid�
   A.ok(!s.post({ action: 'medecin', medecin: { id: 'm0', gestion: '' }, jeton: J('f') }).ok);
   const accMarie = ef.gestion.acces.find(x => x.medecin === 'm0');
   A.ok(!s.post({ action: 'decider', id: accMarie.id, ok: false, jeton: J('f') }).ok);
-  // un nouvel appareil validé pour m5 hérite automatiquement de admin='oui'
-  entrer(s, 'Lou', 'Pause', J('9'), 'm5');
+  // un nouvel appareil pour m5 (co-gestionnaire) demande toujours validation, puis hérite de admin='oui'
+  entrer(s, 'Lou', 'Pause', J('9'), 'm5', true);
   A.equal(s.post({ action: 'etat', jeton: J('9') }).moi.admin, true);
   // retrait du rôle gestion coupe immédiatement tous ses appareils
   A.ok(s.post({ action: 'medecin', medecin: { id: 'm5', gestion: '' }, jeton: J('a') }).ok);

@@ -131,19 +131,27 @@ function demander_(d, notifs) {
   var prenom = nomPropre_(d.prenom), nom = nomPropre_(d.nom), emp = empreinte_(d.jeton);
   var acces = lire_('Accès'), deja = trouver_(acces, 'empreinte', emp);
   if (deja && deja.statut !== 'refuse') return { ok: true, statut: deja.statut };
-  var med = lire_('Médecins').filter(function (m) { return memeNom_(m, prenom, nom); })[0], admin = !!(med && med.responsable === 'oui');
+  var meds = lire_('Médecins'), med = meds.filter(function (m) { return memeNom_(m, prenom, nom); })[0];
+  if (!med) {
+    var ids = {};
+    acces.forEach(function (a) { if (a.statut === 'ok' && a.medecin && memeNom_(a, prenom, nom)) ids[a.medecin] = true; });
+    var ks = Object.keys(ids);
+    if (ks.length === 1) med = trouver_(meds, 'id', ks[0]);
+  }
+  var admin = !!(med && med.responsable === 'oui'), gestion = !!(med && med.responsable === 'gestion'), auto = !!(med && !admin && !gestion);
   if (admin) {
     if (!d.code) return { ok: true, statut: 'code' };
     var cache = CacheService.getScriptCache(), rates = Number(cache.get('rates') || 0);
     if (rates >= 10) throw new Error('Trop d\'essais. Réessayez dans 15 minutes.');
     if (empreinte_(String(d.code).trim()) !== CODE_EMPREINTE) { cache.put('rates', String(rates + 1), 900); throw new Error('Code incorrect'); }
     programmer_();
-  } else if (acces.filter(function (a) { return a.statut === 'attente'; }).length >= 60) throw new Error('Trop de demandes en attente. Réessayez plus tard.');
+  } else if (!auto && acces.filter(function (a) { return a.statut === 'attente'; }).length >= 60) throw new Error('Trop de demandes en attente. Réessayez plus tard.');
+  var statut = admin || auto ? 'ok' : 'attente';
   acces = acces.filter(function (a) { return a.empreinte !== emp; });
-  acces.push({ id: id_(), prenom: prenom, nom: nom, medecin: med ? med.id : '', statut: admin ? 'ok' : 'attente', admin: admin ? 'oui' : '', empreinte: emp, cree: new Date().toISOString() });
+  acces.push({ id: id_(), prenom: prenom, nom: nom, medecin: med ? med.id : '', statut: statut, admin: admin ? 'oui' : '', empreinte: emp, cree: new Date().toISOString() });
   ecrire_('Accès', acces);
-  if (!admin) notifs.push({ admin: true, titre: 'Demande d\'accès', texte: prenom + ' ' + nom + ' demande à se connecter.', lien: '#gestion/acces' });
-  return { ok: true, statut: admin ? 'ok' : 'attente' };
+  if (statut === 'attente') notifs.push({ admin: true, titre: 'Demande d\'accès', texte: prenom + ' ' + nom + ' demande à se connecter.', lien: '#gestion/acces' });
+  return { ok: true, statut: statut };
 }
 
 /* iPhone : l'app de l'écran d'accueil ne partage pas la connexion de Safari.

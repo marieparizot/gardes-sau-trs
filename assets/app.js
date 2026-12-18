@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var C = CALENDRIER, VERSION = 9, API = window.CONFIG.API_URL;
+  var C = CALENDRIER, VERSION = 10, API = window.CONFIG.API_URL;
   var app = document.getElementById('app'), S = null, jeton = lit('jeton'), file = lit('file') || {}, brouillon = null, envoi = '', dernierEnvoi = null, codeInstall = '';
   var JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   var MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -66,8 +66,9 @@
       '<form id="f-entrer"><label for="prenom">Prénom</label><input class="champ" id="prenom" autocomplete="given-name" required maxlength="40" value="' + h(v.prenom) + '">' +
       '<label for="nom">Nom de famille</label><input class="champ" id="nom" autocomplete="family-name" required maxlength="40" value="' + h(v.nom) + '">' +
       (code ? '<label for="code">Code personnel</label><input class="champ" id="code" type="password" autocomplete="current-password" required>' : '') +
-      '<p></p><button class="btn large">' + (code ? 'Entrer' : 'Demander l\'accès') + '</button></form>' +
-      (iOS && !installee ? '<p class="doux">Vous pourrez ajouter l\'application à votre écran d\'accueil une fois votre accès validé.</p>' : '') + '</main>';
+      '<p></p><button class="btn large">' + (code ? 'Entrer' : 'Se connecter') + '</button></form>' +
+      (!code ? '<p class="doux">Si votre nom est déjà dans la liste, vous accédez directement à votre compte. Sinon, une demande est envoyée à Marie.</p>' : '') +
+      (iOS && !installee ? '<p class="doux">Vous pourrez ajouter l\'application à votre écran d\'accueil une fois connecté.</p>' : '') + '</main>';
   }
   function patienter() {
     var r = S.statut === 'refuse';
@@ -79,10 +80,10 @@
     var pub = S.periodes.filter(function (p) { return p.publie; }), m = S.messages[0], vus = lit('vu'), auj = aujourdhui();
     var ouvertes = C.periodes.filter(function (p) { return !per(p.id).publie && C.datesDe(p.id).some(function (x) { return !voeu(x.d); }); });
     var proch = C.dates.filter(function (x) { return x.d >= auj && S.planning[x.d] && S.planning[x.d].id === S.moi.id; })[0];
-    var t = !S.moi.actif ? 'Rien à remplir pour l\'instant' : ouvertes.length ? 'À compléter : ' + ouvertes[0].nom.toLowerCase() : 'Tout est rempli';
+    var t = !S.moi.actif ? 'Rien à remplir pour l\'instant' : ouvertes.length ? 'À compléter : ' + ouvertes[0].nom.toLowerCase() + ' (ou modifier)' : 'Tout est rempli · voir ou modifier';
     var html = '<main><h1>Bonjour ' + h(S.moi.prenom) + '</h1><p class="doux">Gardes SAU 9h-21h, seniors des étages</p>';
     if (m && vus !== m.id) html += '<div class="carte"><p class="doux">Message du ' + h(dateLibre(m.cree)) + '</p><p class="message">' + h(m.texte) + '</p><button class="lien" data-a="vu" data-id="' + h(m.id) + '">J\'ai lu</button></div>';
-    html += '<div class="dossiers">' + (S.moi.actif || !S.moi.admin ? '<button class="dossier" style="--c:#1f5c5a" data-va="voeux"><b>Remplir mes désidératas</b><span>' + h(t) + '</span></button>' : '') +
+    html += '<div class="dossiers">' + (S.moi.actif || !S.moi.admin ? '<button class="dossier" style="--c:#1f5c5a" data-va="voeux"><b>Mes désidératas</b><span>' + h(t) + '</span></button>' : '') +
       '<button class="dossier" style="--c:#3f5f82" data-va="planning"><b>Planning de garde</b><span>' + (proch ? 'Ma prochaine garde : ' + h(jourLong(proch).toLowerCase()) : pub.length ? 'Voir les gardes' : 'Pas encore publié') + '</span></button>';
     if (S.moi.admin) {
       var a = attente().length, s = S.gestion.sansPersonne.length, l = [];
@@ -110,7 +111,7 @@
   }
   function voeuxPeriodes() {
     if (!S.moi.actif) return '<main>' + retour('', 'Accueil') + '<h1>Mes désidératas</h1><div class="carte"><p>Vous n\'avez pas de désidératas à remplir pour l\'instant.</p><p class="doux">Le planning de garde reste consultable.</p></div></main>';
-    return '<main>' + retour('', 'Accueil') + '<h1>Mes désidératas</h1><div class="liste">' + C.periodes.map(function (p) {
+    return '<main>' + retour('', 'Accueil') + '<h1>Mes désidératas</h1><p class="doux">Vous pouvez revoir et modifier vos choix tant que le planning n\'est pas publié.</p><div class="liste">' + C.periodes.map(function (p) {
       var l = C.datesDe(p.id), n = l.filter(function (x) { return voeu(x.d); }).length, q = per(p.id), j = q.limite ? reste(q.limite) : null;
       return '<button class="ligne" data-va="voeux/' + p.id + '"><span>' + p.nom + (q.limite && !q.publie ? '<small' + (j <= 7 && n < l.length ? ' class="alerte"' : '') + '>Avant le ' + h(dateLibre(q.limite)) + '</small>' : '') + '</span><span class="etat num' + (n === l.length ? ' fait' : '') + '">' + (q.publie ? 'Planning publié' : n === l.length ? 'Rempli' : n + ' / ' + l.length) + '</span></button>';
     }).join('') + '</div></main>';
@@ -119,7 +120,7 @@
     if (!S.moi.actif) return voeuxPeriodes();
     var q = per(p), l = C.datesDe(p);
     return '<main>' + retour('voeux', 'Mes désidératas') + '<h1>' + C.periode(p).nom + '</h1>' +
-      (q.publie ? '<p class="doux">Le planning est publié : les désidératas ne sont plus modifiables.</p>' : q.limite ? '<p class="doux">À remplir avant le ' + h(dateLibre(q.limite)) + '.</p>' : '') +
+      (q.publie ? '<p class="doux">Le planning est publié : les désidératas ne sont plus modifiables.</p>' : '<p class="doux">' + (q.limite ? 'À remplir avant le ' + h(dateLibre(q.limite)) + '. ' : '') + 'Modifiable à tout moment (enregistrement automatique).</p>') +
       '<div class="statut num"><span id="compte">' + l.filter(function (x) { return voeu(x.d); }).length + ' / ' + l.length + ' dates remplies</span><span id="envoi">' + envoi + '</span></div>' +
       parMois(p, function (x) {
         return '<div class="date"><strong>' + JOURS[x.jour] + ' ' + numero(x.d) + '</strong>' + (x.ferie ? ' <span class="ferie">' + x.ferie + '</span>' : '') + '<div class="choix" role="group" aria-label="' + jourLong(x) + '">' +
@@ -181,7 +182,7 @@
     html += '<h2>Désidératas</h2><div class="carte"><label for="limite">Date limite pour remplir</label><input class="champ" type="date" id="limite" data-p="' + p + '" value="' + h(q.limite) + '">' +
       (q.limite ? '<p class="doux">' + (reste(q.limite) > 1 ? 'Dans ' + reste(q.limite) + ' jours' : reste(q.limite) === 1 ? 'Demain' : reste(q.limite) === 0 ? 'Aujourd\'hui' : 'Passée') + '</p>' : '') +
       '<p>' + (m.length ? '<b>Pas encore fini (' + m.length + ') :</b> ' + h(m.map(nom).join(', ')) : 'Tout le monde a rempli cette période.') + '</p>' + (m.length && !q.publie ? '<div class="rangee">' + rappel(7) + rappel(2) + '</div>' : '') + '</div>' +
-      '<h2>Planning</h2><div class="carte"><p class="doux">« Proposer » remplit les dates vides à partir des désidératas, en équilibrant les gardes de l\'année (2× moins pour les 50 %). Vous pouvez ensuite changer chaque date.</p><div class="rangee"><button class="btn' + (vides ? '' : ' clair') + '" data-a="proposer" data-p="' + p + '">Proposer un planning</button>' +
+      '<h2>Planning</h2><div class="carte"><p class="doux">« Proposer » remplit les dates vides à partir des désidératas, avec au plus ' + (function () { var tp = actifs().reduce(function (a, y) { return a + y.part; }, 0), c = tp > 0 ? Math.ceil(C.datesDe(p).length / tp - 1e-9) : 0; return c + (c > 1 ? ' gardes' : ' garde'); })() + ' par médecin sur cette période (2× moins pour les 50 % sur l\'année), puis équilibre l\'année. Vous pouvez ensuite changer chaque date.</p><div class="rangee"><button class="btn' + (vides ? '' : ' clair') + '" data-a="proposer" data-p="' + p + '">Proposer un planning</button>' +
       '<button class="btn' + (vides || q.publie ? ' clair' : '') + '" data-a="publier" data-p="' + p + '">' + (q.publie ? 'Dépublier' : 'Publier') + '</button></div><p class="doux num">' + (vides ? vides + (vides > 1 ? ' dates à pourvoir' : ' date à pourvoir') : 'Toutes les dates sont pourvues') + (q.publie ? '. En ligne : vos changements sont visibles tout de suite.' : '. Visible uniquement en gestion avant publication.') + '</p>' +
       (vides < C.datesDe(p).length && !q.publie ? '<button class="lien" data-a="vider" data-p="' + p + '">Effacer et recommencer</button>' : '') + '</div>';
     html += parMois(p, function (x) {
@@ -315,7 +316,8 @@
         aller('gestion/ecrire'); break;
       case 'proposer':
         var dates = C.datesDe(p).map(function (y) { return y.d; }), g = S.gestion, avant = dates.filter(function (y) { return g.gardes[y]; }).length, plan = repartir(dates, g.medecins, g.voeux, g.gardes, g.gardes);
-        if (Object.keys(plan).length === avant) { info('Aucune date vide avec un volontaire'); break; }
+        var rest = dates.length - Object.keys(plan).length, tp = actifs().reduce(function (a, y) { return a + y.part; }, 0), cap = tp > 0 ? Math.ceil(dates.length / tp - 1e-9) : 0;
+        if (Object.keys(plan).length === avant) { info(rest ? 'Aucune date de plus sans dépasser ' + cap + (cap > 1 ? ' gardes' : ' garde') + ' par médecin.' : 'Toutes les dates sont déjà pourvues.'); break; }
         Object.assign(g.gardes, plan); dessiner(true); enregistrerPlan(p); break;
       case 'vider': if (confirm('Effacer toutes les gardes de cette période ?')) { C.datesDe(p).forEach(function (y) { delete S.gestion.gardes[y.d]; }); dessiner(true); enregistrerPlan(p); } break;
       case 'publier':

@@ -64,3 +64,26 @@ t('assistantes partagées 50 % : reste à moitié même avec beaucoup plus de di
   for (const i of 'abcd') A.equal(nb(p, i), 6);
   for (const i of 'ef') A.equal(nb(p, i), 3);
 });
+t('16 dates pour 16 médecins : au plus 1 garde chacun, même avec des gardes antérieures inégales', () => {
+  const d16 = Array.from({ length: 16 }, (_, i) => new Date(Date.UTC(2027, 0, 9 + i)).toISOString().slice(0, 10));
+  const meds = Array.from({ length: 16 }, (_, i) => M('m' + i, { avant: i === 0 ? 0 : i < 4 ? 2 : 1 }));
+  const v = Object.fromEntries(d16.map(d => [d, Object.fromEntries(meds.map(m => [m.id, 'Disponible']))]));
+  const p = r(d16, meds, v, {}, {});
+  A.equal(Object.keys(p).length, 16);
+  for (const m of meds) A.equal(nb(p, m.id), 1);
+});
+t('16 dates pour 15 temps plein + 2 à 50 % (16 ETP) avec réponses partielles : jamais 2 gardes dans la période', () => {
+  const d16 = Array.from({ length: 16 }, (_, i) => new Date(Date.UTC(2027, 0, 9 + i)).toISOString().slice(0, 10));
+  const meds = [
+    ...Array.from({ length: 15 }, (_, i) => M('t' + i, { part: 1, avant: i === 0 ? 0 : 1 })),
+    M('h0', { part: 0.5, avant: 1 }),
+    M('h1', { part: 0.5, avant: 1 })
+  ];
+  // 13 temps plein ont répondu, 2 temps plein + 2 mi-temps n'ont pas encore répondu
+  const repondus = new Set(meds.slice(0, 13).map(m => m.id));
+  const v = Object.fromEntries(d16.map(d => [d, Object.fromEntries(meds.filter(m => repondus.has(m.id)).map(m => [m.id, 'Disponible']))]));
+  const p = r(d16, meds, v, {}, {});
+  A.equal(Object.keys(p).length, 13);
+  for (const m of meds) A.ok(nb(p, m.id) <= 1);
+});
+
