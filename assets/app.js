@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var C = CALENDRIER, VERSION = 11, API = window.CONFIG.API_URL;
+  var C = CALENDRIER, VERSION = 12, API = window.CONFIG.API_URL;
   var app = document.getElementById('app'), S = null, jeton = lit('jeton'), file = lit('file') || {}, brouillon = null, envoi = '', dernierEnvoi = null, codeInstall = '';
   var JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   var MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -60,14 +60,16 @@
   /* ---------- écrans ---------- */
   function reserve() { app.innerHTML = '<main class="entree"><h1>Site réservé</h1><p>Ouvrez le lien complet qui vous a été envoyé.</p></main>'; }
   function adresse(i) { return location.pathname + '?cle=' + encodeURIComponent(cle) + (i ? '&i=' + i : ''); }
-  function connexion(code, v) {
+  function connexion(code, v, proche) {
     v = v || {};
     return '<main class="entree"><img src="assets/icon.svg" alt=""><h1>Gardes SAU 9h-21h</h1><p class="doux">Seniors des étages</p>' +
+      (proche ? '<div class="carte bandeau"><b>Déjà un accès validé ?</b><p class="doux">Un prénom et un nom proches ont déjà été acceptés. Réécrivez votre prénom et votre nom exactement comme lors de votre première inscription pour entrer directement.</p></div>' : '') +
       '<form id="f-entrer"><label for="prenom">Prénom</label><input class="champ" id="prenom" autocomplete="given-name" required maxlength="40" value="' + h(v.prenom) + '">' +
       '<label for="nom">Nom de famille</label><input class="champ" id="nom" autocomplete="family-name" required maxlength="40" value="' + h(v.nom) + '">' +
       (code ? '<label for="code">Code personnel</label><input class="champ" id="code" type="password" autocomplete="current-password" required>' : '') +
       '<p></p><button class="btn large">' + (code ? 'Entrer' : 'Se connecter') + '</button></form>' +
-      (!code ? '<p class="doux">Si votre accès a déjà été validé par Marie, vous entrez directement sur votre compte. Sinon, une demande lui est envoyée.</p>' : '') +
+      (proche ? '<p><button class="lien" type="button" data-a="forcer">Envoyer quand même la demande à Marie</button></p>' : '') +
+      (!code && !proche ? '<p class="doux">Si votre accès a déjà été validé par Marie, vous entrez directement sur votre compte. Sinon, une demande lui est envoyée.</p>' : '') +
       (iOS && !installee ? '<p class="doux">Vous pourrez ajouter l\'application à votre écran d\'accueil une fois connecté.</p>' : '') + '</main>';
   }
   function patienter() {
@@ -287,6 +289,7 @@
     switch (d.a) {
       case 'recharger': charger(); break;
       case 'recommencer': jeton = null; S = null; garde('jeton', null); dessiner(); break;
+      case 'forcer': envoyerDemande(document.getElementById('f-entrer'), true); break;
       case 'vu': garde('vu', d.id); dessiner(true); break;
       case 'voeu':
         var v = voeu(d.d) === d.c ? '' : d.c; file[d.d] = v; garde('file', file);
@@ -332,18 +335,22 @@
     if (t.name === 'cible') brouillon.cible = t.value;
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'texte') brouillon.texte = e.target.value; });
+  function envoyerDemande(f, forcer) {
+    if (!f || (f.reportValidity && !f.reportValidity())) return;
+    var b = f.querySelector('button'), fb = app.querySelector('[data-a="forcer"]'), v = function (i) { var x = document.getElementById(i); return x ? x.value.trim() : ''; };
+    var o = { action: 'demander', prenom: v('prenom'), nom: v('nom'), code: v('code'), jeton: nouveauJeton(), forcer: !!forcer };
+    if (b) b.disabled = true; if (fb) fb.disabled = true;
+    api(o).then(function (r) {
+      if (r.statut === 'code') { app.innerHTML = connexion(true, o); document.getElementById('code').focus(); return; }
+      if (r.statut === 'proche') { app.innerHTML = connexion(false, o, true); document.getElementById('nom').focus(); return; }
+      jeton = o.jeton; garde('jeton', jeton); file = {}; garde('file', file); S = { statut: r.statut, prenom: o.prenom }; document.activeElement.blur();
+      if (r.statut === 'ok') return charger(); dessiner();
+    }).catch(function (x) { if (b) b.disabled = false; if (fb) fb.disabled = false; info(x.message); });
+  }
   document.addEventListener('submit', function (e) {
     e.preventDefault();
     var f = e.target, b = f.querySelector('button'), v = function (i) { var x = document.getElementById(i); return x ? x.value.trim() : ''; };
-    if (f.id === 'f-entrer') {
-      var o = { action: 'demander', prenom: v('prenom'), nom: v('nom'), code: v('code'), jeton: nouveauJeton() };
-      b.disabled = true;
-      api(o).then(function (r) {
-        if (r.statut === 'code') { app.innerHTML = connexion(true, o); document.getElementById('code').focus(); return; }
-        jeton = o.jeton; garde('jeton', jeton); file = {}; garde('file', file); S = { statut: r.statut, prenom: o.prenom }; document.activeElement.blur();
-        if (r.statut === 'ok') return charger(); dessiner();
-      }).catch(function (x) { b.disabled = false; info(x.message); });
-    }
+    if (f.id === 'f-entrer') envoyerDemande(f, false);
     if (f.id === 'f-medecin') faire(b, { action: 'medecin', medecin: { prenom: v('mp'), nom: v('mn'), part: document.getElementById('mp50').checked ? '0.5' : '1' } });
     if (f.id === 'f-message') { var t = v('texte'); faire(b, { action: 'message', texte: t, cible: brouillon.cible, periode: brouillon.periode, rappel: brouillon.rappel }, function (r) { dernierEnvoi = { texte: t, recus: r.recus || 0 }; garde('vu', r.messages[0].id); brouillon = null; dessiner(); scrollTo(0, 0); }); }
   });

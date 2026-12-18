@@ -63,6 +63,45 @@ function memeNom_(m, prenom, nom) {
   var a = norm_(m.prenom), b = norm_(m.nom), p = norm_(prenom), n = norm_(nom);
   return (a === p && b === n) || (a === n && b === p);
 }
+function dist_(a, b) {
+  if (a === b) return 0;
+  var m = a.length, n = b.length, i, j, p = [], c = [];
+  if (!m) return n; if (!n) return m;
+  for (j = 0; j <= n; j++) p[j] = j;
+  for (i = 1; i <= m; i++) {
+    c[0] = i;
+    for (j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    var t = p; p = c; c = t;
+  }
+  return p[n];
+}
+function motProche_(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  var l = Math.max(a.length, b.length), max = l <= 2 ? 0 : l <= 6 ? 1 : 2;
+  return Math.abs(a.length - b.length) <= max && dist_(a, b) <= max;
+}
+function champProche_(x, y) {
+  if (!x || !y) return false;
+  if (motProche_(x.replace(/ /g, ''), y.replace(/ /g, ''))) return true;
+  var tx = x.split(' ').filter(function (t) { return t.length >= 2; }), ty = y.split(' ').filter(function (t) { return t.length >= 2; });
+  if (!tx.length || !ty.length) return false;
+  var court = tx.length <= ty.length ? tx : ty, long = tx.length <= ty.length ? ty : tx;
+  return court.every(function (t) { return long.some(function (u) { return motProche_(t, u); }); });
+}
+function paireProche_(p1, n1, p2, n2) {
+  var a = norm_(p1), b = norm_(n1), c = norm_(p2), d = norm_(n2);
+  if ((champProche_(a, c) && champProche_(b, d)) || (champProche_(a, d) && champProche_(b, c))) return true;
+  var ab = (a + b).replace(/ /g, ''), cd = (c + d).replace(/ /g, ''), dc = (d + c).replace(/ /g, '');
+  return motProche_(ab, cd) || motProche_(ab, dc);
+}
+function nomProche_(acces, meds, prenom, nom) {
+  var ok = {}, okMeds = {};
+  acces.forEach(function (a) { if (a.statut === 'ok' && a.medecin) ok[a.medecin] = true; });
+  meds.forEach(function (m) { if (ok[m.id] && m.responsable !== 'oui' && m.responsable !== 'gestion') okMeds[m.id] = m; });
+  return Object.keys(okMeds).some(function (id) { return paireProche_(okMeds[id].prenom, okMeds[id].nom, prenom, nom); }) ||
+    acces.some(function (a) { return a.statut === 'ok' && okMeds[a.medecin] && paireProche_(a.prenom, a.nom, prenom, nom); });
+}
 function dateFr_(iso) {
   var d = new Date(iso + 'T12:00:00Z');
   return ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][d.getUTCDay()] + ' ' + d.getUTCDate() + (d.getUTCDate() === 1 ? 'er ' : ' ') +
@@ -149,6 +188,7 @@ function demander_(d, notifs) {
     programmer_();
   } else if (!auto && acces.filter(function (a) { return a.statut === 'attente'; }).length >= 60) throw new Error('Trop de demandes en attente. Réessayez plus tard.');
   var statut = admin || auto ? 'ok' : 'attente';
+  if (statut === 'attente' && !med && !d.forcer && nomProche_(acces, meds, prenom, nom)) return { ok: true, statut: 'proche' };
   acces = acces.filter(function (a) { return a.empreinte !== emp; });
   acces.push({ id: id_(), prenom: prenom, nom: nom, medecin: med ? med.id : '', statut: statut, admin: admin ? 'oui' : '', empreinte: emp, cree: new Date().toISOString() });
   ecrire_('Accès', acces);

@@ -53,8 +53,11 @@ t('accès : première connexion en attente, reconnexion directe si déjà accept
   A.equal(s.env.mails.length, n + 1);
   A.equal(s.post({ action: 'etat', jeton: J('1') }).voeux['2027-01-09'], 'Je veux');
   for (const x of ['decider', 'medecin', 'limite', 'message', 'planning']) A.match(s.post({ action: x, jeton: J('b') }).erreur, /Réservé/);
-  // nom inconnu (ou nom d'usage non encore validé) : reste en attente et prévient la responsable
-  A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'Testard-Dupont', jeton: J('2') }).statut, 'attente');
+  // nom d'usage proche d'un médecin déjà accepté : invite à corriger sans envoyer de demande, sauf forcer: true
+  A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'Testard-Dupont', jeton: J('2') }).statut, 'proche');
+  A.equal(s.env.mails.length, n + 1);
+  A.equal(s.post({ action: 'etat', jeton: J('2') }).statut, 'inconnu');
+  A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'Testard-Dupont', jeton: J('2'), forcer: true }).statut, 'attente');
   A.equal(s.env.mails.length, n + 2);
   const e = s.post({ action: 'etat', jeton: J('2') }); A.equal(e.statut, 'attente'); A.ok(!e.planning && !e.gestion);
   A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-10': 'Je veux' }, jeton: J('2') }).ok);
@@ -72,7 +75,28 @@ t('accès : première connexion en attente, reconnexion directe si déjà accept
     A.ok(s.post({ action: 'decider', id: x.id, ok: false, jeton: J('a') }).ok);
   }
   A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'testard', jeton: J('5') }).statut, 'attente');
+  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'testar', jeton: J('6') }).statut, 'attente');
   A.ok(!s.post({ action: 'demander', prenom: '=HYPERLINK', nom: 'x1', jeton: J('c') }).ok);
+});
+t('nom proche : détection faute de frappe et prénom/nom composé sans fuite pour non-validés ou admins', () => {
+  const s = pret();
+  entrer(s, 'Zoé', 'Testard', J('b'), 'm1');
+  entrer(s, 'Anne-Lise', 'Exemple', J('c'), 'm2');
+  // faute de frappe, prénom/nom composé ou découpage décalé → proche
+  A.equal(s.post({ action: 'demander', prenom: 'Zoe', nom: 'Testar', jeton: J('1') }).statut, 'proche');
+  A.equal(s.post({ action: 'demander', prenom: 'Anne', nom: 'Exemple', jeton: J('2') }).statut, 'proche');
+  A.equal(s.post({ action: 'demander', prenom: 'Anne', nom: 'Lise Exemple', jeton: J('3') }).statut, 'proche');
+  // même prénom seul ou nom inconnu → attente directe
+  A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'Dupont', jeton: J('4') }).statut, 'attente');
+  A.equal(s.post({ action: 'demander', prenom: 'Claire', nom: 'Inconnue', jeton: J('5') }).statut, 'attente');
+  // médecin listé mais pas encore accepté (Paul DEMO) → pas d'indice
+  A.equal(s.post({ action: 'demander', prenom: 'Paul', nom: 'Damo', jeton: J('6') }).statut, 'attente');
+  // responsable principale → pas d'indice
+  A.equal(s.post({ action: 'demander', prenom: 'Marie', nom: 'Responsabl', jeton: J('7') }).statut, 'attente');
+  // co-gestionnaire → pas d'indice (elle ne peut pas entrer automatiquement)
+  entrer(s, 'Lou', 'Pause', J('f'), 'm5');
+  A.ok(s.post({ action: 'medecin', medecin: { id: 'm5', gestion: 'oui' }, jeton: J('a') }).ok);
+  A.equal(s.post({ action: 'demander', prenom: 'Lou', nom: 'Paus', jeton: J('8') }).statut, 'attente');
 });
 t('sans la clé du lien, le serveur refuse tout', () => {
   const s = pret();
