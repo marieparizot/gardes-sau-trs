@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var C = CALENDRIER, VERSION = 10, API = window.CONFIG.API_URL;
+  var C = CALENDRIER, VERSION = 11, API = window.CONFIG.API_URL;
   var app = document.getElementById('app'), S = null, jeton = lit('jeton'), file = lit('file') || {}, brouillon = null, envoi = '', dernierEnvoi = null, codeInstall = '';
   var JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   var MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -67,7 +67,7 @@
       '<label for="nom">Nom de famille</label><input class="champ" id="nom" autocomplete="family-name" required maxlength="40" value="' + h(v.nom) + '">' +
       (code ? '<label for="code">Code personnel</label><input class="champ" id="code" type="password" autocomplete="current-password" required>' : '') +
       '<p></p><button class="btn large">' + (code ? 'Entrer' : 'Se connecter') + '</button></form>' +
-      (!code ? '<p class="doux">Si votre nom est déjà dans la liste, vous accédez directement à votre compte. Sinon, une demande est envoyée à Marie.</p>' : '') +
+      (!code ? '<p class="doux">Si votre accès a déjà été validé par Marie, vous entrez directement sur votre compte. Sinon, une demande lui est envoyée.</p>' : '') +
       (iOS && !installee ? '<p class="doux">Vous pourrez ajouter l\'application à votre écran d\'accueil une fois connecté.</p>' : '') + '</main>';
   }
   function patienter() {

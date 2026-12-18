@@ -138,7 +138,9 @@ function demander_(d, notifs) {
     var ks = Object.keys(ids);
     if (ks.length === 1) med = trouver_(meds, 'id', ks[0]);
   }
-  var admin = !!(med && med.responsable === 'oui'), gestion = !!(med && med.responsable === 'gestion'), auto = !!(med && !admin && !gestion);
+  var admin = !!(med && med.responsable === 'oui'), gestion = !!(med && med.responsable === 'gestion');
+  var dejaAccepte = !!(med && acces.some(function (a) { return a.medecin === med.id && a.statut === 'ok'; }));
+  var auto = !!(med && !admin && !gestion && dejaAccepte);
   if (admin) {
     if (!d.code) return { ok: true, statut: 'code' };
     var cache = CacheService.getScriptCache(), rates = Number(cache.get('rates') || 0);

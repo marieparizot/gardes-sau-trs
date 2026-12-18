@@ -16,7 +16,7 @@ function pret() {
   A.equal(s.post({ action: 'demander', prenom: 'marie', nom: 'Responsable', code: 'essai-marie', jeton: J('a') }).statut, 'ok');
   return s;
 }
-function entrer(s, prenom, nom, j, m, attente = false) {
+function entrer(s, prenom, nom, j, m, attente = true) {
   const r = s.post({ action: 'demander', prenom, nom, jeton: j });
   if (!attente) {
     A.equal(r.statut, 'ok');
@@ -35,20 +35,27 @@ t('calendrier 2027', () => {
   A.deepEqual(d.filter(x => ![0, 6].includes(new Date(x).getUTCDay())), ['2027-03-29', '2027-05-06', '2027-05-17', '2027-07-14', '2027-11-01', '2027-11-11']);
   A.equal(C.periodes.reduce((n, p) => n + C.datesDe(p.id).length, 0), 100);
 });
-t('accès : médecin connu connecté directement, inconnu en attente, variante déjà validée reconnue', () => {
+t('accès : première connexion en attente, reconnexion directe si déjà accepté, variante validée et révocation', () => {
   const s = pret(), n = s.env.mails.length;
-  // médecin connu (casse/accents ignorés) : accès immédiat sans mail de demande
-  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'Testard', jeton: J('b') }).statut, 'ok');
-  A.equal(s.env.mails.length, n);
+  // première connexion d'un médecin listé : en attente de validation, aucune donnée exposée
+  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'Testard', jeton: J('b') }).statut, 'attente');
+  A.equal(s.env.mails.length, n + 1);
+  const att = s.post({ action: 'etat', jeton: J('b') }); A.equal(att.statut, 'attente'); A.ok(!att.planning && !att.gestion);
+  A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-09': 'Je veux' }, jeton: J('b') }).ok);
+  // validation par Marie
+  const a0 = s.post({ action: 'etat', jeton: J('a') }).gestion.acces.find(x => x.statut === 'attente');
+  A.equal(a0.propose, 'm1');
+  s.post({ action: 'decider', id: a0.id, ok: true, medecin: 'm1', jeton: J('a') });
   const f = s.post({ action: 'etat', jeton: J('b') }); A.equal(f.statut, 'ok'); A.equal(f.moi.id, 'm1'); A.ok(!f.gestion && !f.moi.admin);
-  // il retrouve ses désidératas sur un nouvel appareil sans redemander l'accès
+  // nouvel appareil une fois accepté : accès immédiat sans mail de demande et désidératas retrouvés
   A.ok(s.post({ action: 'voeux', voeux: { '2027-01-09': 'Je veux' }, jeton: J('b') }).ok);
   A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'TESTARD', jeton: J('1') }).statut, 'ok');
+  A.equal(s.env.mails.length, n + 1);
   A.equal(s.post({ action: 'etat', jeton: J('1') }).voeux['2027-01-09'], 'Je veux');
   for (const x of ['decider', 'medecin', 'limite', 'message', 'planning']) A.match(s.post({ action: x, jeton: J('b') }).erreur, /Réservé/);
   // nom inconnu (ou nom d'usage non encore validé) : reste en attente et prévient la responsable
   A.equal(s.post({ action: 'demander', prenom: 'Zoé', nom: 'Testard-Dupont', jeton: J('2') }).statut, 'attente');
-  A.equal(s.env.mails.length, n + 1);
+  A.equal(s.env.mails.length, n + 2);
   const e = s.post({ action: 'etat', jeton: J('2') }); A.equal(e.statut, 'attente'); A.ok(!e.planning && !e.gestion);
   A.ok(!s.post({ action: 'voeux', voeux: { '2027-01-10': 'Je veux' }, jeton: J('2') }).ok);
   // une fois validé par Marie, la variante est aussi reconnue automatiquement ensuite
@@ -56,9 +63,15 @@ t('accès : médecin connu connecté directement, inconnu en attente, variante d
   s.post({ action: 'decider', id: a.id, ok: true, medecin: 'm1', jeton: J('a') });
   A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'testard dupont', jeton: J('3') }).statut, 'ok');
   A.equal(s.post({ action: 'etat', jeton: J('3') }).moi.id, 'm1');
-  // retrait d'un appareil et rejet des caractères interdits
+  // retrait d'un seul appareil : les autres restent actifs et la reconnexion reste directe
   s.post({ action: 'decider', id: a.id, ok: false, jeton: J('a') });
   A.equal(s.post({ action: 'etat', jeton: J('2') }).statut, 'refuse');
+  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'testard', jeton: J('4') }).statut, 'ok');
+  // retrait de tous les appareils de m1 : la reconnexion repasse en attente
+  for (const x of s.post({ action: 'etat', jeton: J('a') }).gestion.acces.filter(x => x.medecin === 'm1' && x.statut === 'ok')) {
+    A.ok(s.post({ action: 'decider', id: x.id, ok: false, jeton: J('a') }).ok);
+  }
+  A.equal(s.post({ action: 'demander', prenom: 'zoe', nom: 'testard', jeton: J('5') }).statut, 'attente');
   A.ok(!s.post({ action: 'demander', prenom: '=HYPERLINK', nom: 'x1', jeton: J('c') }).ok);
 });
 t('sans la clé du lien, le serveur refuse tout', () => {
